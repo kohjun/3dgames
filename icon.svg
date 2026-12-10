@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="20" fill="#182230"/>
+  <!-- Trenchcoat body -->
+  <path d="M36 58 L92 58 L100 116 L28 116 Z" fill="#c79c63" stroke="#5e4324" stroke-width="4"/>
+  <path d="M64 58 L64 116" stroke="#7d5930" stroke-width="3"/>
+  <circle cx="56" cy="76" r="3.5" fill="#4f361b"/>
+  <circle cx="56" cy="92" r="3.5" fill="#4f361b"/>
+  <!-- Alien head -->
+  <ellipse cx="64" cy="44" rx="22" ry="18" fill="#5fe382" stroke="#1f5932" stroke-width="4"/>
+  <!-- Big alien eyes -->
+  <ellipse cx="55" cy="42" rx="5" ry="6.5" fill="#111827"/>
+  <ellipse cx="73" cy="42" rx="5" ry="6.5" fill="#111827"/>
+  <circle cx="53.5" cy="40" r="1.8" fill="#ffffff"/>
+  <circle cx="71.5" cy="40" r="1.8" fill="#ffffff"/>
+  <!-- Fake mustache -->
+  <path d="M49 52 Q56 47 64 52 Q72 47 79 52 Q72 57 64 54 Q56 57 49 52 Z" fill="#3a2818"/>
+  <!-- Fedora hat -->
+  <ellipse cx="64" cy="28" rx="34" ry="7" fill="#3f4c5e" stroke="#1e2630" stroke-width="3"/>
+  <path d="M42 28 L47 12 L81 12 L86 28 Z" fill="#4d5d73" stroke="#1e2630" stroke-width="3"/>
+  <rect x="44" y="21" width="40" height="5" fill="#d97706"/>
+</svg>

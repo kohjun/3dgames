@@ -1,0 +1,220 @@
+extends Node
+
+## Manages Solo testing mode and 2-3 player ENet co-op sessions.
+## Roles: 0 = HEAD (시야/인사), 1 = ARMS (집기/계산), 2 = LEGS (이동/균형)
+
+enum Role {
+	HEAD = 0,
+	ARMS = 1,
+	LEGS = 2,
+}
+
+const DEFAULT_PORT: int = 7777
+const MAX_PLAYERS: int = 3
+
+const ROLE_NAMES := {
+	Role.HEAD: "머리 외계인 (시야 · 지구인 인사)",
+	Role.ARMS: "양팔 외계인 (물건 집기 · 계산)",
+	Role.LEGS: "다리 외계인 (이동 · 균형 · 단추틈 시야)",
+}
+
+const ROLE_SHORT := {
+	Role.HEAD: "머리",
+	Role.ARMS: "양팔",
+	Role.LEGS: "다리",
+}
+
+signal peers_changed
+signal status_changed(message: String)
+signal game_started
+
+var is_solo: bool = true
+var solo_all_in_one: bool = true
+var local_role: int = Role.HEAD
+var peer_roles: Dictionary = {} # peer_id: int -> role: int
+var peer_names: Dictionary = {} # peer_id: int -> String
+
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func start_solo() -> void:
+	leave_session()
+	is_solo = true
+	solo_all_in_one = true
+	local_role = Role.HEAD
+	peer_roles = {1: Role.HEAD}
+	peer_names = {1: "솔로 외계인"}
+	status_changed.emit("솔로 테스트 모드 시작!")
+	game_started.emit()
+
+
+func host_game(port: int = DEFAULT_PORT, player_name: String = "호스트 외계인") -> Error:
+	leave_session()
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_PLAYERS)
+	if err != OK:
+		status_changed.emit("호스트 생성 실패 (포트 %d 사용 중)" % port)
+		return err
+	multiplayer.multiplayer_peer = peer
+	is_solo = false
+	solo_all_in_one = false
+	local_role = Role.HEAD
+	peer_roles = {1: Role.HEAD}
+	peer_names = {1: player_name}
+	status_changed.emit("방 생성 완료! (포트 %d · 친구 접속 대기 중)" % port)
+	peers_changed.emit()
+	return OK
+
+
+func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT, player_name: String = "외계인") -> Error:
+	leave_session()
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(address.strip_edges(), port)
+	if err != OK:
+		status_changed.emit("서버 연결 실패 (%s:%d)" % [address, port])
+		return err
+	multiplayer.multiplayer_peer = peer
+	is_solo = false
+	solo_all_in_one = false
+	peer_names[0] = player_name
+	status_changed.emit("%s:%d 에 연결 중..." % [address, port])
+	return OK
+
+
+func leave_session() -> void:
+	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
+	peer_roles.clear()
+	peer_names.clear()
+	is_solo = true
+	solo_all_in_one = true
+	peers_changed.emit()
+
+
+func is_host_or_solo() -> bool:
+	return is_solo or multiplayer.is_server()
+
+
+func can_control_role(role: int) -> bool:
+	if is_solo:
+		return solo_all_in_one or local_role == role
+	var my_id := multiplayer.get_unique_id()
+	if peer_roles.get(my_id, -1) == role:
+		return true
+	# In 2-player co-op, host also fills any unassigned role so the game is always playable
+	if multiplayer.is_server() and not _is_role_assigned(role):
+		return true
+	return false
+
+
+func _is_role_assigned(role: int) -> bool:
+	for pid in peer_roles.keys():
+		if peer_roles[pid] == role:
+			return true
+	return false
+
+
+func _pick_free_role() -> int:
+	for candidate in [Role.LEGS, Role.ARMS, Role.HEAD]:
+		if not _is_role_assigned(candidate):
+			return candidate
+	return Role.LEGS
+
+
+func request_role(desired_role: int) -> void:
+	if is_solo:
+		local_role = desired_role
+		solo_all_in_one = false
+		peers_changed.emit()
+		return
+	_rpc_request_role.rpc_id(1, desired_role)
+
+
+func start_multiplayer_match() -> void:
+	if is_solo:
+		game_started.emit()
+		return
+	if multiplayer.is_server():
+		_rpc_start_match.rpc()
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_register_name(pname: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	peer_names[sender] = pname
+	if not peer_roles.has(sender):
+		peer_roles[sender] = _pick_free_role()
+	_rpc_sync_roster.rpc(peer_roles, peer_names)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_request_role(desired_role: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if desired_role < 0 or desired_role > 2:
+		return
+	# Swap if another peer currently holds desired_role
+	var current_role: int = peer_roles.get(sender, Role.LEGS)
+	for pid in peer_roles.keys():
+		if pid != sender and peer_roles[pid] == desired_role:
+			peer_roles[pid] = current_role
+			break
+	peer_roles[sender] = desired_role
+	_rpc_sync_roster.rpc(peer_roles, peer_names)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_roster(roles: Dictionary, names: Dictionary) -> void:
+	peer_roles = roles.duplicate()
+	peer_names = names.duplicate()
+	var my_id := multiplayer.get_unique_id()
+	if peer_roles.has(my_id):
+		local_role = peer_roles[my_id]
+	peers_changed.emit()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_start_match() -> void:
+	game_started.emit()
+
+
+func _on_peer_connected(id: int) -> void:
+	if multiplayer.is_server():
+		peer_roles[id] = _pick_free_role()
+		peer_names[id] = "외계인 #%d" % id
+		_rpc_sync_roster.rpc(peer_roles, peer_names)
+		status_changed.emit("동료 외계인 접속! (현재 %d/%d명)" % [peer_roles.size(), MAX_PLAYERS])
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if multiplayer.is_server():
+		peer_roles.erase(id)
+		peer_names.erase(id)
+		_rpc_sync_roster.rpc(peer_roles, peer_names)
+		status_changed.emit("동료 외계인 연결 종료 (현재 %d명)" % peer_roles.size())
+
+
+func _on_connected_to_server() -> void:
+	var pname: String = peer_names.get(0, "외계인")
+	status_changed.emit("서버 접속 성공! 호스트가 시작하길 기다리는 중...")
+	_rpc_register_name.rpc_id(1, pname)
+
+
+func _on_connection_failed() -> void:
+	status_changed.emit("서버 연결에 실패했습니다. IP와 포트를 확인하세요.")
+	leave_session()
+
+
+func _on_server_disconnected() -> void:
+	status_changed.emit("호스트와의 연결이 끊어졌습니다.")
+	leave_session()
