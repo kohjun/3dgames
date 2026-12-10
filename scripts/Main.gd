@@ -9,10 +9,10 @@ const LobbyUIScript = preload("res://scripts/LobbyUI.gd")
 
 const SPAWN_POS := Vector3(-4.5, 0.1, 8.8)
 
-var mart: MartBuilder
-var rig: TrenchcoatRig
-var hud: HudUI
-var lobby: LobbyUI
+var mart: MartBuilderScript
+var rig: TrenchcoatRigScript
+var hud: HudUIScript
+var lobby: LobbyUIScript
 
 var playing: bool = false
 var match_ended: bool = false
@@ -61,11 +61,11 @@ func _setup_environment() -> void:
 
 
 func _setup_world() -> void:
-	mart = MartBuilderScript.new() as MartBuilder
+	mart = MartBuilderScript.new()
 	add_child(mart)
 	mart.build_mart()
 
-	rig = TrenchcoatRigScript.new() as TrenchcoatRig
+	rig = TrenchcoatRigScript.new()
 	add_child(rig)
 	rig.reset_rig(SPAWN_POS)
 	rig.action_grab_requested.connect(_on_grab_requested)
@@ -75,12 +75,12 @@ func _setup_world() -> void:
 
 
 func _setup_ui() -> void:
-	hud = HudUIScript.new() as HudUI
+	hud = HudUIScript.new()
 	add_child(hud)
 	hud.restart_requested.connect(_restart_match)
 	hud.lobby_requested.connect(_return_to_lobby)
 
-	lobby = LobbyUIScript.new() as LobbyUI
+	lobby = LobbyUIScript.new()
 	add_child(lobby)
 	lobby.show_lobby()
 
@@ -185,14 +185,14 @@ func _process(delta: float) -> void:
 	_alert_sfx_cd = maxf(0.0, _alert_sfx_cd - delta)
 
 	# Highlight nearest target item in reach
-	var grab_pos := rig.get_grab_world_position()
-	var nearest_item: ShopItem = null
+	var grab_pos: Vector3 = rig.get_grab_world_position()
+	var nearest_item: Node3D = null
 	var nearest_dist: float = 2.25
 	for it in mart.shop_items:
 		if it.collected:
 			continue
-		var d := it.global_position.distance_to(grab_pos)
-		var is_near := d < nearest_dist
+		var d: float = it.global_position.distance_to(grab_pos)
+		var is_near: bool = d < nearest_dist
 		it.set_highlighted(is_near)
 		if is_near:
 			nearest_dist = d

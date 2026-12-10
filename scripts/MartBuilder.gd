@@ -7,8 +7,8 @@ class_name MartBuilder
 const ShopItemScript = preload("res://scripts/ShopItem.gd")
 const GuardNPCScript = preload("res://scripts/GuardNPC.gd")
 
-var shop_items: Array[ShopItem] = []
-var guards: Array[GuardNPC] = []
+var shop_items: Array = []
+var guards: Array = []
 var checkout_pos: Vector3 = Vector3(5.8, 0.0, 5.2)
 var exit_pos: Vector3 = Vector3(0.0, 0.0, 10.6)
 var exit_door_left: MeshInstance3D
@@ -146,9 +146,10 @@ func _build_shelves() -> void:
 		_add_sign(p + Vector3(0, 2.25, 0), aisle_labels[i], shelf_colors[i], 0.0)
 
 		# Decorative colorful dummy boxes along shelves
+		var base_col: Color = shelf_colors[i]
 		for row_z in [-2.0, -0.7, 0.7, 2.0]:
 			for side in [-0.52, 0.52]:
-				var c := shelf_colors[i].lerp(Color(1.0, 0.92, 0.55), randf_range(0.0, 0.6))
+				var c: Color = base_col.lerp(Color(1.0, 0.92, 0.55), randf_range(0.0, 0.6))
 				_add_decor_box(p + Vector3(side, 1.08, row_z), Vector3(0.32, 0.32, 0.44), c, 0.45)
 
 	# Back Dairy Fridge along z = -10.4
@@ -256,7 +257,7 @@ func _spawn_items() -> void:
 	]
 
 	for d in defs:
-		var item := ShopItemScript.new() as ShopItem
+		var item := ShopItemScript.new()
 		item.position = d["pos"]
 		add_child(item)
 		item.setup(d["id"], d["name"], d["color"], d["shape"], d["target"])
@@ -265,14 +266,14 @@ func _spawn_items() -> void:
 
 func _spawn_npcs() -> void:
 	# 1. Stationary Checkout Clerk
-	var clerk := GuardNPCScript.new() as GuardNPC
+	var clerk := GuardNPCScript.new()
 	add_child(clerk)
 	clerk.setup("계산대 점원", true, [Vector3(8.7, 0.0, 5.4)], Color(0.92, 0.30, 0.28))
 	clerk.rotation_degrees.y = 90.0
 	guards.append(clerk)
 
 	# 2. Patrolling Security Guard A (Central Aisles)
-	var guard_a := GuardNPCScript.new() as GuardNPC
+	var guard_a := GuardNPCScript.new()
 	add_child(guard_a)
 	guard_a.setup(
 		"경비원 A",
@@ -288,7 +289,7 @@ func _spawn_npcs() -> void:
 	guards.append(guard_a)
 
 	# 3. Patrolling Security Guard B (Front / Exit Corridor)
-	var guard_b := GuardNPCScript.new() as GuardNPC
+	var guard_b := GuardNPCScript.new()
 	add_child(guard_b)
 	guard_b.setup(
 		"경비원 B",
