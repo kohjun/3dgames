@@ -1,11 +1,7 @@
 extends CanvasLayer
-class_name LobbyUI
 
-## Title & Co-op Lobby overlay:
-## - 1-click Solo Test Mode (All-in-one + 1/2/3 role camera switching)
-## - 2-3 Player ENet Host / Join Lobby with Head / Arms / Legs role selection
+## Title & 3-Player First-Person Role Lobby for Totally Earthling!
 
-var _root: CenterContainer
 var _status_label: Label
 var _roster_label: Label
 var _ip_input: LineEdit
@@ -37,34 +33,34 @@ func _make_style(bg: Color, border: Color, radius: int = 12) -> StyleBoxFlat:
 func _build_ui() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.05, 0.08, 0.13, 0.72)
+	backdrop.color = Color(0.05, 0.08, 0.13, 0.78)
 	add_child(backdrop)
 
-	_root = CenterContainer.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_root)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(560, 0)
+	panel.custom_minimum_size = Vector2(620, 0)
 	panel.add_theme_stylebox_override("panel", _make_style(Color(0.09, 0.12, 0.18, 0.96), Color(0.36, 0.88, 0.56)))
-	_root.add_child(panel)
+	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 10)
 	panel.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "👽 TOTALLY EARTHLING! (트렌치코트 3인조)"
+	title.text = "👽 TOTALLY EARTHLING! · 3인 1인칭 감각 비대칭 협동"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.72))
 	vbox.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "어설픈 외계인 3마리가 트렌치코트 한 벌에 들어가 평범한 어른 지구인인 척\n동네 마트에서 장을 보고 무사히 탈출하는 3D 협동 게임!"
+	subtitle.text = "상단(머리) · 중앙(양팔) · 하단(다리) — 세 외계인은 서로의 감각을 모릅니다!\n각자 1인칭 시야로 소통하며 진짜 물건을 고르고 계산대를 통과하세요."
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 13)
-	subtitle.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
+	subtitle.add_theme_color_override("font_color", Color(0.86, 0.91, 0.97))
 	vbox.add_child(subtitle)
 
 	var roles_box := PanelContainer.new()
@@ -72,23 +68,42 @@ func _build_ui() -> void:
 	vbox.add_child(roles_box)
 
 	var roles_lbl := Label.new()
-	roles_lbl.text = "🎩 [머리] 유일한 넓은 시야 · 경비원 감시 · [R] 어설픈 지구인 인사 · [F] 핑\n💪 [양팔] 소매 밖으로 팔 뻗어 [E] 진열대 물건 집기 & 계산대 결제\n🦵 [다리] 코트 단추 틈 시야 · [WASD] 걷기 & [Q/E] 코트 균형 잡기"
-	roles_lbl.add_theme_font_size_override("font_size", 13)
-	roles_lbl.add_theme_color_override("font_color", Color(0.95, 0.93, 0.76))
+	roles_lbl.text = "🎩 [1] 상단 · 머리: 전체 시야 · 점원 요구 청취 · [E] 흘러내린 콧수염 고치기 · [R] 지구인 인사\n💪 [2] 중앙 · 양팔: 양손 1인칭 · 진짜/가짜 촉감 판별 · [Q/E] 균형 보조 · [Shift] 팔 숨기기 · [Z/X/C] 카드 제시\n🦵 [3] 하단 · 다리: 코트 밑단 발밑 시야 · 유일한 균형 게이지 · [WASD] 이동 · [Space] 까치발 · [C] 쪼그리기"
+	roles_lbl.add_theme_font_size_override("font_size", 12)
+	roles_lbl.add_theme_color_override("font_color", Color(0.96, 0.93, 0.74))
 	roles_box.add_child(roles_lbl)
 
-	# --- 1-click Solo Test Button ---
-	var btn_solo := Button.new()
-	btn_solo.text = "▶ 솔로 테스트 바로 시작 (1인 올인원 + 1/2/3 역할 시야 체험)"
-	btn_solo.custom_minimum_size = Vector2(0, 44)
-	btn_solo.pressed.connect(func(): NetworkManager.start_solo())
-	vbox.add_child(btn_solo)
+	# Solo 1st-person launch buttons (pick starting alien immediately!)
+	var solo_row := HBoxContainer.new()
+	solo_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(solo_row)
+
+	var b_h := Button.new()
+	b_h.text = "▶ 솔로 체험: 🎩 머리 1인칭"
+	b_h.custom_minimum_size = Vector2(0, 42)
+	b_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_h.pressed.connect(func(): NetworkManager.start_solo(NetworkManager.Role.HEAD))
+	solo_row.add_child(b_h)
+
+	var b_a := Button.new()
+	b_a.text = "▶ 솔로 체험: 💪 양팔 1인칭"
+	b_a.custom_minimum_size = Vector2(0, 42)
+	b_a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_a.pressed.connect(func(): NetworkManager.start_solo(NetworkManager.Role.ARMS))
+	solo_row.add_child(b_a)
+
+	var b_l := Button.new()
+	b_l.text = "▶ 솔로 체험: 🦵 다리 1인칭"
+	b_l.custom_minimum_size = Vector2(0, 42)
+	b_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_l.pressed.connect(func(): NetworkManager.start_solo(NetworkManager.Role.LEGS))
+	solo_row.add_child(b_l)
 
 	var sep := HSeparator.new()
 	vbox.add_child(sep)
 
 	var mp_title := Label.new()
-	mp_title.text = "🌐 2~3인 실시간 협동 멀티플레이 (로컬 창 2~3개 동시 테스트 지원)"
+	mp_title.text = "🌐 3인 실시간 멀티플레이 (Godot 다중 인스턴스 3창 동시 테스트 권장!)"
 	mp_title.add_theme_font_size_override("font_size", 13)
 	mp_title.add_theme_color_override("font_color", Color(0.62, 0.88, 1.0))
 	vbox.add_child(mp_title)
@@ -115,7 +130,6 @@ func _build_ui() -> void:
 	btn_join.pressed.connect(func(): NetworkManager.join_game(_ip_input.text, NetworkManager.DEFAULT_PORT, "외계인"))
 	mp_row.add_child(btn_join)
 
-	# Role selection row (shown once hosting/joining)
 	_role_box = HBoxContainer.new()
 	_role_box.add_theme_constant_override("separation", 6)
 	_role_box.visible = false
@@ -123,27 +137,26 @@ func _build_ui() -> void:
 
 	for r in [NetworkManager.Role.HEAD, NetworkManager.Role.ARMS, NetworkManager.Role.LEGS]:
 		var rb := Button.new()
-		rb.text = "%s 역할 선택" % NetworkManager.ROLE_SHORT[r]
+		rb.text = "%s 선택" % NetworkManager.ROLE_SHORT[r]
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var role_copy: int = r
 		rb.pressed.connect(func(): NetworkManager.request_role(role_copy))
 		_role_box.add_child(rb)
 
 	_roster_label = Label.new()
-	_roster_label.text = ""
 	_roster_label.add_theme_font_size_override("font_size", 12)
 	_roster_label.add_theme_color_override("font_color", Color(0.80, 0.94, 0.85))
 	vbox.add_child(_roster_label)
 
 	_start_mp_btn = Button.new()
-	_start_mp_btn.text = "🚀 멀티플레이 마트 잠입 시작!"
+	_start_mp_btn.text = "🚀 3인 1인칭 마트 잠입 시작!"
 	_start_mp_btn.custom_minimum_size = Vector2(0, 38)
 	_start_mp_btn.visible = false
 	_start_mp_btn.pressed.connect(func(): NetworkManager.start_multiplayer_match())
 	vbox.add_child(_start_mp_btn)
 
 	_status_label = Label.new()
-	_status_label.text = "준비 완료 — 솔로 테스트를 누르거나 방을 만들어 보세요!"
+	_status_label.text = "솔로 체험으로 1·2·3 1인칭 차이를 먼저 확인하거나, 3인 멀티로 접속해 보세요!"
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 12)
 	_status_label.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))

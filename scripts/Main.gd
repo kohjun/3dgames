@@ -1,6 +1,7 @@
 extends Node3D
 
-## Root game controller for Totally Earthling! (트렌치코트 3인조: 동네 마트 잠입)
+## Root game controller for Totally Earthling! — Balanced True-1st-Person Sensory Asymmetry.
+## Zero uncached global class_name dependencies so fresh git clones run immediately.
 
 const MartBuilderScript = preload("res://scripts/MartBuilder.gd")
 const TrenchcoatRigScript = preload("res://scripts/TrenchcoatRig.gd")
@@ -8,6 +9,12 @@ const HudUIScript = preload("res://scripts/HudUI.gd")
 const LobbyUIScript = preload("res://scripts/LobbyUI.gd")
 
 const SPAWN_POS := Vector3(-4.5, 0.1, 8.8)
+
+const CATEGORIES := [
+	{"id": "milk", "label": "🥛 진짜 지구 우유 (유제품 · 높은 선반 ⬆)"},
+	{"id": "pizza", "label": "🍕 진짜 냉동 피자 (중앙 · 중간 선반)"},
+	{"id": "energy", "label": "⚡ 진짜 에너지 드링크 (음료 · 낮은 선반 ⬇)"},
+]
 
 var mart: MartBuilderScript
 var rig: TrenchcoatRigScript
@@ -19,6 +26,9 @@ var match_ended: bool = false
 var paid: bool = false
 var suspicion: float = 0.0
 var elapsed_sec: float = 0.0
+var collected_categories: Dictionary = {} # cat_id -> true
+var required_card: String = "id" # "id" (파란 신분증) or "cash" (초록 현금) — ONLY HEAD hears this!
+
 var _alert_sfx_cd: float = 0.0
 var _pings: Array[Dictionary] = []
 
@@ -42,10 +52,10 @@ func _setup_environment() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.75
+	env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.32
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.86, 0.91, 0.96)
 	env.fog_density = 0.006
@@ -69,7 +79,9 @@ func _setup_world() -> void:
 	add_child(rig)
 	rig.reset_rig(SPAWN_POS)
 	rig.action_grab_requested.connect(_on_grab_requested)
+	rig.card_presented.connect(_on_card_presented)
 	rig.bluff_triggered.connect(_on_bluff_triggered)
+	rig.mustache_fixed.connect(_on_mustache_fixed)
 	rig.ping_dropped.connect(_on_ping_dropped)
 	rig.collapsed_event.connect(_on_rig_collapsed)
 
@@ -79,6 +91,7 @@ func _setup_ui() -> void:
 	add_child(hud)
 	hud.restart_requested.connect(_restart_match)
 	hud.lobby_requested.connect(_return_to_lobby)
+	hud.card_clicked.connect(_on_hud_card_clicked)
 
 	lobby = LobbyUIScript.new()
 	add_child(lobby)
@@ -91,20 +104,17 @@ func _start_match() -> void:
 	paid = false
 	suspicion = 0.0
 	elapsed_sec = 0.0
+	collected_categories.clear()
+	required_card = "id" if randf() > 0.5 else "cash"
 	_clear_pings()
 
 	mart.build_mart()
 	rig.reset_rig(SPAWN_POS)
-
-	if NetworkManager.is_solo:
-		NetworkManager.solo_all_in_one = true
-		rig.set_view_mode(3)
-	else:
-		rig.set_view_mode(NetworkManager.local_role)
+	rig.set_role_camera(NetworkManager.local_role)
 
 	hud.visible = true
 	hud.hide_end_screen()
-	hud.show_speech("목표: 장보기 3개 담기 → 계산대 결제 → 출구 탈출! 균형 조심!", 4.5)
+	hud.show_speech("1인칭 잠입 시작! 각 부위는 서로의 감각을 모릅니다 — 소통이 생명!", 4.2)
 
 
 func _restart_match() -> void:
@@ -126,50 +136,66 @@ func _return_to_lobby() -> void:
 	lobby.show_lobby()
 
 
+func _on_hud_card_clicked(card_id: String) -> void:
+	if playing and not match_ended:
+		rig.trigger_arms_card(card_id)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not playing:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		var role := NetworkManager.local_role
 		match event.keycode:
+			KEY_1:
+				if NetworkManager.is_solo:
+					NetworkManager.local_role = NetworkManager.Role.HEAD
+					rig.set_role_camera(0)
+					hud.show_speech("🎩 머리 1인칭 (눈·귀·입 · 균형/촉감 안 보임)", 2.2)
+			KEY_2:
+				if NetworkManager.is_solo:
+					NetworkManager.local_role = NetworkManager.Role.ARMS
+					rig.set_role_camera(1)
+					hud.show_speech("💪 양팔 1인칭 (촉감·주머니 · 경비원/점원 요구 안 보임)", 2.2)
+			KEY_3:
+				if NetworkManager.is_solo:
+					NetworkManager.local_role = NetworkManager.Role.LEGS
+					rig.set_role_camera(2)
+					hud.show_speech("🦵 다리 1인칭 (발밑·균형 게이지 · 위쪽 세상 안 보임)", 2.2)
+			KEY_TAB:
+				if NetworkManager.is_solo:
+					NetworkManager.solo_strict_controls = not NetworkManager.solo_strict_controls
+					hud.show_speech("엄격 1인칭 모드 (해당 부위만 조작)" if NetworkManager.solo_strict_controls else "솔로 편의 모드 (모든 시점에서 WASD 이동 가능)", 2.4)
 			KEY_E:
-				rig.trigger_arms_grab()
+				if role == NetworkManager.Role.HEAD:
+					rig.trigger_head_fix_mustache()
 			KEY_R:
-				rig.trigger_head_bluff()
+				if role == NetworkManager.Role.HEAD:
+					rig.trigger_head_bluff()
 			KEY_F:
-				rig.trigger_head_ping()
+				if role == NetworkManager.Role.HEAD:
+					rig.trigger_head_ping()
+				elif role == NetworkManager.Role.ARMS:
+					rig.trigger_arms_grab()
+			KEY_Z:
+				if role == NetworkManager.Role.ARMS:
+					rig.trigger_arms_card("cash")
+			KEY_X:
+				if role == NetworkManager.Role.ARMS:
+					rig.trigger_arms_card("id")
+			KEY_C:
+				if role == NetworkManager.Role.ARMS:
+					rig.trigger_arms_card("ufo")
 			KEY_M:
 				var m := SoundFX.toggle_mute()
-				hud.show_speech("효과음 꺼짐" if m else "효과음 켜짐", 1.8)
+				hud.show_speech("효과음 OFF" if m else "효과음 ON", 1.8)
 			KEY_ESCAPE:
 				if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 					Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 				else:
 					_return_to_lobby()
-			KEY_TAB:
-				if NetworkManager.is_solo:
-					NetworkManager.solo_all_in_one = not NetworkManager.solo_all_in_one
-					rig.set_view_mode(3 if NetworkManager.solo_all_in_one else NetworkManager.local_role)
-					hud.show_speech("전체 3인칭 솔로 모드" if NetworkManager.solo_all_in_one else "역할 전용 시점 모드 (1/2/3 전환)", 2.2)
-			KEY_1:
-				if NetworkManager.is_solo:
-					NetworkManager.local_role = NetworkManager.Role.LEGS
-					NetworkManager.solo_all_in_one = false
-					rig.set_view_mode(2)
-					hud.show_speech("다리 외계인 시점! 코트 단추 틈으로만 보입니다!", 2.5)
-			KEY_2:
-				if NetworkManager.is_solo:
-					NetworkManager.local_role = NetworkManager.Role.ARMS
-					NetworkManager.solo_all_in_one = false
-					rig.set_view_mode(1)
-					hud.show_speech("양팔 외계인 시점! 진열대 물건을 집으세요!", 2.5)
-			KEY_3:
-				if NetworkManager.is_solo:
-					NetworkManager.local_role = NetworkManager.Role.HEAD
-					NetworkManager.solo_all_in_one = false
-					rig.set_view_mode(0)
-					hud.show_speech("머리 외계인 시점! 경비원 감시 + [R] 지구인 인사!", 2.5)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not match_ended:
+		if not match_ended and NetworkManager.local_role == NetworkManager.Role.ARMS:
 			rig.trigger_arms_grab()
 
 
@@ -184,25 +210,39 @@ func _process(delta: float) -> void:
 	elapsed_sec += delta
 	_alert_sfx_cd = maxf(0.0, _alert_sfx_cd - delta)
 
-	# Highlight nearest target item in reach
+	# Nearest shelf item in horizontal range (for ARMS tactile sensing)
 	var grab_pos: Vector3 = rig.get_grab_world_position()
 	var nearest_item: Node3D = null
-	var nearest_dist: float = 2.25
+	var nearest_dist: float = 2.45
 	for it in mart.shop_items:
 		if it.collected:
 			continue
-		var d: float = it.global_position.distance_to(grab_pos)
-		var is_near: bool = d < nearest_dist
-		it.set_highlighted(is_near)
+		var flat_d: float = Vector2(it.global_position.x - grab_pos.x, it.global_position.z - grab_pos.z).length()
+		var is_near: bool = flat_d < nearest_dist
+		it.set_highlighted(is_near and NetworkManager.local_role == NetworkManager.Role.ARMS)
 		if is_near:
-			nearest_dist = d
+			nearest_dist = flat_d
 			nearest_item = it
 
-	# Evaluate patrolling guards & checkout clerk on Host/Solo
+	# Floor hazard proximity check (LEGS sensory radar + slip trigger on Host)
+	var nearest_hazard_text := "👟 발밑 안전 — 머리 외계인의 방향 지시에 따라 걸으세요!"
+	for h in mart.floor_hazards:
+		var hpos: Vector3 = h["pos"]
+		var hrad: float = h["radius"]
+		var hkind: String = h["kind"]
+		var d_h: float = Vector2(rig.global_position.x - hpos.x, rig.global_position.z - hpos.z).length()
+		if d_h < hrad * 0.85 and NetworkManager.is_host_or_solo():
+			rig.apply_floor_slip(hkind)
+		if d_h < 3.4:
+			var kname := "바나나 껍질 🍌" if hkind == "banana" else "미끄러운 물웅덩이 💧"
+			nearest_hazard_text = "⚠️ 발밑 주의! %.1fm 앞에 %s! 피하거나 균형 잡으세요!" % [maxf(0.1, d_h), kname]
+
+	# Host/Solo guard evaluation & victory check
 	if NetworkManager.is_host_or_solo():
 		var total_rate: float = 0.0
+		var suspicious_body: bool = rig.is_suspicious_hands() or rig.mustache_slip > 0.55
 		for g in mart.guards:
-			total_rate += g.evaluate_player(rig.global_position, rig.get_wobble_ratio(), rig.is_collapsed, rig.arms_flailing, delta)
+			total_rate += g.evaluate_player(rig.global_position, rig.get_wobble_ratio(), rig.is_collapsed, suspicious_body, delta)
 
 		if total_rate > 0.1:
 			suspicion = minf(100.0, suspicion + total_rate * delta)
@@ -210,45 +250,94 @@ func _process(delta: float) -> void:
 				_alert_sfx_cd = 1.2
 				SoundFX.play_suspicion_alert()
 		else:
-			suspicion = maxf(0.0, suspicion - 5.5 * delta)
+			suspicion = maxf(0.0, suspicion - 5.2 * delta)
 
 		if suspicion >= 100.0:
 			_finish_match(false)
 			return
 
-		# Check exit door escape once paid
 		if paid and rig.global_position.distance_to(mart.exit_pos) < 2.2:
 			_finish_match(true)
 			return
 
-		if not NetworkManager.is_solo:
-			_rpc_sync_mission.rpc(suspicion, paid, _get_collected_ids())
+		if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null:
+			_rpc_sync_mission.rpc(suspicion, paid, required_card, _get_collected_item_ids())
 
-	# Build contextual prompt
-	var prompt := "WASD로 마트를 걸어 다니며 노란 링 물건을 모으세요! (균형: Q/←→)"
-	var all_collected := _all_targets_collected()
+	# Build per-role exclusive HUD data
+	var state := _build_hud_state(nearest_item, nearest_hazard_text)
+	hud.update_role_hud(state)
+
+
+func _build_hud_state(nearest_item: Node3D, legs_hazard_text: String) -> Dictionary:
+	var role := NetworkManager.local_role
+	var all_done := _all_categories_collected()
+
+	# HEAD shopping text & clerk request (ONLY HEAD hears/reads this!)
+	var slines: PackedStringArray = []
+	for c in CATEGORIES:
+		var cid: String = c["id"]
+		var mark := "✅" if collected_categories.has(cid) else "⬜"
+		slines.append("%s %s" % [mark, c["label"]])
+	slines.append("%s 계산대 통과" % ("✅" if paid else ("👉" if all_done else "⬜")))
+	slines.append("%s 정면 자동문 탈출!" % ("👉" if paid else "⬜"))
+
+	var clerk_text := "💬 점원: (장보기 3개를 다 담고 오른쪽 앞 계산대로 오세요)"
+	if paid:
+		clerk_text = "💬 점원: \"감사합니다 평범한 성인 고객님! 앞 자동문으로 나가세요!\""
+	elif all_done:
+		var card_name := "파란 가짜 신분증 [X]" if required_card == "id" else "초록 지구 현금 [Z]"
+		clerk_text = "📢 점원 요구 (머리만 들림!): \"손님! %s 좀 꺼내서 보여주세요!\" → 양팔에게 말해주세요!" % card_name
+
+	# ARMS tactile feel reader (ONLY ARMS feels real vs decoy + shelf height!)
+	var arms_feel := "✋ 손끝 감각: 진열대 물건에 가까이 가면 진짜/가짜 촉감이 느껴집니다."
+	if nearest_item != null:
+		var tier: String = nearest_item.height_tier
+		var height_ok: bool = (tier == rig.height_stance)
+		if not height_ok:
+			if tier == "high":
+				arms_feel = "⬆ '%s'이(가) 너무 높습니다! 다리에게 [Space 까치발]을 부탁하세요!" % nearest_item.display_name
+			elif tier == "low":
+				arms_feel = "⬇ '%s'이(가) 너무 낮습니다! 다리에게 [C 쪼그리기]를 부탁하세요!" % nearest_item.display_name
+			else:
+				arms_feel = "📏 '%s' 높이가 안 맞습니다! 다리에게 보통 키로 돌아오라고 하세요!" % nearest_item.display_name
+		else:
+			arms_feel = "✋ 촉감 판별 (%s): %s  → [좌클릭 / F] 집기!" % [nearest_item.display_name, nearest_item.feel_hint]
+	elif rig.global_position.distance_to(mart.checkout_pos) < 3.1 and all_done and not paid:
+		arms_feel = "💳 계산대 도착! 머리에게 점원이 어떤 카드를 원하는지 물어보고 [Z / X / C]로 내미세요!"
+
+	var prompt := ""
 	if rig.is_collapsed:
-		prompt = "💥 와르르!! 외계인 3마리가 코트 안으로 다시 기어 들어가는 중..."
-	elif nearest_item != null:
-		prompt = "👉 [E / 클릭] '%s' 집어서 장바구니에 담기!" % nearest_item.display_name
-	elif all_collected and not paid and rig.global_position.distance_to(mart.checkout_pos) < 2.8:
-		prompt = "💳 [E / 클릭] 계산대에서 평범한 어른인 척 결제하기!"
-	elif all_collected and not paid:
-		prompt = "🛒 다 담았다! 오른쪽 앞 계산대(노란 바닥)로 이동하세요!"
-	elif paid:
-		prompt = "🚪 결제 완료! 열려 있는 정면 자동문 출구로 걸어 나가세요!"
+		prompt = "💥 와르르!! 코트가 무너졌다! 잠시 후 다시 일어납니다..."
+	elif role == NetworkManager.Role.HEAD:
+		prompt = "[머리] J/L 시선 · [E] 콧수염 고치기 · [R] 지구인 인사 · [F] 3D 핑 · 다리/양팔에게 지시!"
+	elif role == NetworkManager.Role.ARMS:
+		prompt = "[양팔] [좌클릭/F] 물건 집기 · [Q/E] 균형 보조 · [Shift] 팔 숨기기 · [Z/X/C] 주머니 카드"
+	else:
+		prompt = "[다리] WASD 이동 · [Q/E·←→] 균형 잡기 · [Space] 까치발 · [C/Ctrl] 쪼그리기"
 
-	hud.update_hud(mart.shop_items, paid, suspicion, rig.wobble, rig.view_mode, prompt)
+	return {
+		"role": role,
+		"prompt": prompt,
+		"shopping_text": "\n".join(slines),
+		"clerk_text": clerk_text,
+		"suspicion": suspicion,
+		"mustache_slip": rig.mustache_slip,
+		"arms_feel_text": arms_feel,
+		"arms_tucked": rig.arms_tucked,
+		"wobble": rig.wobble,
+		"stance": rig.height_stance,
+		"legs_hazard_text": legs_hazard_text,
+	}
 
 
-func _all_targets_collected() -> bool:
-	for it in mart.shop_items:
-		if it.is_target and not it.collected:
+func _all_categories_collected() -> bool:
+	for c in CATEGORIES:
+		if not collected_categories.has(c["id"]):
 			return false
 	return true
 
 
-func _get_collected_ids() -> PackedStringArray:
+func _get_collected_item_ids() -> PackedStringArray:
 	var arr: PackedStringArray = []
 	for it in mart.shop_items:
 		if it.collected:
@@ -256,60 +345,100 @@ func _get_collected_ids() -> PackedStringArray:
 	return arr
 
 
-func _on_grab_requested(grab_pos: Vector3) -> void:
+func _on_grab_requested(grab_pos: Vector3, stance: String) -> void:
 	if match_ended:
 		return
 
-	# 1. Try picking up nearest uncollected ShopItem
+	var target: Node3D = null
+	var best_d: float = 2.5
 	for it in mart.shop_items:
-		if not it.collected and it.global_position.distance_to(grab_pos) < 2.35:
-			it.mark_collected()
-			SoundFX.play_grab()
-			rig.add_visual_basket_item(Color(0.95, 0.85, 0.35))
-			hud.show_speech("'%s' 획득! 아무도 못 봤겠지...?" % it.display_name, 2.6)
-			if not NetworkManager.is_solo and multiplayer.is_server():
-				_rpc_sync_mission.rpc(suspicion, paid, _get_collected_ids())
-			return
+		if it.collected:
+			continue
+		var flat_d: float = Vector2(it.global_position.x - grab_pos.x, it.global_position.z - grab_pos.z).length()
+		if flat_d < best_d:
+			best_d = flat_d
+			target = it
 
-	# 2. Try paying at Checkout counter
-	if _all_targets_collected() and not paid and rig.global_position.distance_to(mart.checkout_pos) < 3.0:
+	if target == null:
+		SoundFX.play_drop()
+		return
+
+	var tier: String = target.height_tier
+	if tier != stance:
+		SoundFX.play_drop()
+		var msg := "손이 안 닿아! 다리에게 %s 요청하세요!" % ("까치발[Space]" if tier == "high" else ("쪼그리기[C]" if tier == "low" else "보통 키"))
+		_broadcast_speech(msg)
+		return
+
+	if not target.is_real:
+		# Grabbed the fake/trap decoy!
+		target.mark_collected()
+		SoundFX.play_suspicion_alert()
+		suspicion = minf(100.0, suspicion + 24.0)
+		rig.wobble_vel += (0.65 if randf() > 0.5 else -0.65)
+		_broadcast_speech("으악! 가짜 함정 물건(%s)을 잡았다!! 의심도 +24%%!" % target.display_name)
+		_sync_mission_to_peers()
+		return
+
+	# Real target collected!
+	target.mark_collected()
+	collected_categories[target.category_id] = true
+	SoundFX.play_grab()
+	_broadcast_speech("✅ 진짜 '%s' 획득! (%d/3)" % [target.display_name, collected_categories.size()])
+	_sync_mission_to_peers()
+
+
+func _on_card_presented(card_id: String) -> void:
+	if match_ended:
+		return
+	if rig.global_position.distance_to(mart.checkout_pos) > 3.6:
+		SoundFX.play_drop()
+		_broadcast_speech("계산대(오른쪽 앞) 앞에서 카드를 내미세요!")
+		return
+	if not _all_categories_collected():
+		SoundFX.play_drop()
+		_broadcast_speech("아직 장보기 3개를 다 못 모았습니다!")
+		return
+	if paid:
+		return
+
+	if card_id == "ufo":
+		SoundFX.play_suspicion_alert()
+		suspicion = minf(100.0, suspicion + 42.0)
+		_broadcast_speech("🚨 으악! 점원 얼굴에 '외계인 우주선 면허증'을 내밀었다!! 의심도 +42%!!")
+	elif card_id == required_card:
 		paid = true
 		mart.set_exit_doors_open(true)
 		SoundFX.play_register_ding()
-		hud.show_speech("띠링! 결제 완료! 이제 정면 자동문으로 자연스럽게 퇴장하세요!", 4.0)
 		for g in mart.guards:
 			if g.is_clerk:
-				g.soothe(6.0)
-		if not NetworkManager.is_solo and multiplayer.is_server():
-			_rpc_sync_mission.rpc(suspicion, paid, _get_collected_ids())
-		return
+				g.soothe(8.0)
+		_broadcast_speech("띠링! 결제 성공!! 자동문이 열렸습니다 — 정면 출구로 탈출하세요!")
+	else:
+		SoundFX.play_drop()
+		suspicion = minf(100.0, suspicion + 18.0)
+		_broadcast_speech("❌ 틀린 카드! 점원이 다른 걸 달라고 했습니다 — 머리에게 다시 물어보세요!")
 
-	# Missed grab — awkward arm swing!
-	SoundFX.play_drop()
+	_sync_mission_to_peers()
 
 
 func _on_bluff_triggered(line: String) -> void:
-	hud.show_speech(line, 3.6)
-	if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null and multiplayer.is_server():
-		_rpc_show_speech.rpc(line)
-	# Soothe nearby guards and reduce suspicion!
+	_broadcast_speech("\"%s\"" % line)
 	var calmed_any := false
 	for g in mart.guards:
-		if g.global_position.distance_to(rig.global_position) < 9.0:
+		if g.global_position.distance_to(rig.global_position) < 9.5:
 			g.soothe(3.8)
 			calmed_any = true
-	if calmed_any:
-		suspicion = maxf(0.0, suspicion - 26.0)
-	else:
-		suspicion = maxf(0.0, suspicion - 10.0)
+	suspicion = maxf(0.0, suspicion - (26.0 if calmed_any else 10.0))
+
+
+func _on_mustache_fixed() -> void:
+	_broadcast_speech("🥸 탁! 가짜 콧수염을 반듯하게 고쳐 붙였습니다!")
 
 
 func _on_rig_collapsed() -> void:
-	var msg := "으악!! 코트가 쓰러졌다!! 빨리 다시 올라타!!"
-	hud.show_speech(msg, 2.5)
-	if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null and multiplayer.is_server():
-		_rpc_show_speech.rpc(msg)
-	suspicion = minf(100.0, suspicion + 14.0)
+	_broadcast_speech("💥 으악!! 코트가 쓰러졌다!! 외계인 3마리 긴급 재탑승 중!")
+	suspicion = minf(100.0, suspicion + 15.0)
 
 
 func _on_ping_dropped(world_pos: Vector3) -> void:
@@ -335,6 +464,17 @@ func _spawn_ping_beam(world_pos: Vector3) -> void:
 	beam.material_override = mat
 	add_child(beam)
 	_pings.append({"node": beam, "ttl": 3.5})
+
+
+func _broadcast_speech(msg: String) -> void:
+	hud.show_speech(msg, 3.6)
+	if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		_rpc_show_speech.rpc(msg)
+
+
+func _sync_mission_to_peers() -> void:
+	if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		_rpc_sync_mission.rpc(suspicion, paid, required_card, _get_collected_item_ids())
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -377,20 +517,22 @@ func _finish_match(victory: bool) -> void:
 		SoundFX.play_collapse()
 	hud.show_end_screen(victory, elapsed_sec)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	if not NetworkManager.is_solo and multiplayer.is_server():
+	if not NetworkManager.is_solo and multiplayer.multiplayer_peer != null and multiplayer.is_server():
 		_rpc_finish_match.rpc(victory, elapsed_sec)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_sync_mission(p_susp: float, p_paid: bool, collected_ids: PackedStringArray) -> void:
+func _rpc_sync_mission(p_susp: float, p_paid: bool, p_req_card: String, collected_ids: PackedStringArray) -> void:
 	suspicion = p_susp
+	required_card = p_req_card
 	if p_paid and not paid:
 		paid = true
 		mart.set_exit_doors_open(true)
 	for it in mart.shop_items:
 		if collected_ids.has(it.item_id) and not it.collected:
 			it.mark_collected()
-			rig.add_visual_basket_item(Color(0.95, 0.85, 0.35))
+			if it.is_real:
+				collected_categories[it.category_id] = true
 
 
 @rpc("authority", "call_remote", "reliable")
