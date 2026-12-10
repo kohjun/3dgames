@@ -1,22 +1,19 @@
 extends CanvasLayer
 
-## Strict Per-Role Sensory HUD (BOMBANANA!-style Asymmetry):
-## - HEAD [1]: Sees Shopping List, Suspicion, Clerk Request, Mustache warning. BLIND to Balance, Floor, Tactile Feel, Pocket Cards.
-## - ARMS [2]: Sees Tactile Feel (Real vs Decoy), Height Reach, Tuck status, 3 Pocket Cards. BLIND to Suspicion, Clerk Request, Balance.
-## - LEGS [3]: Coat-hem top shutter (sees only floor!), EXCLUSIVE giant Balance Gauge, Stance height, Floor Hazard warning. BLIND to upper world!
+## Stylized Role-Asymmetric 1st-Person HUD with Generated Coat-Lining & Illustrated Pocket Cards!
+## - HEAD [1]: Shopping Checklist, Clerk Request, Suspicion Bar, Mustache Stability.
+## - ARMS [2]: Textured coat-lapel framing, Tactile Sensor Pill, Illustrated 3-Card Pocket Deck (Cash / Human ID / UFO Permit!).
+## - LEGS [3]: Textured plaid inner trenchcoat lining covering upper 50% + Exclusive Giant Balance Gauge, Stance, Floor Hazard Radar.
 
 signal restart_requested
 signal lobby_requested
 signal card_clicked(card_id: String)
 
 var _root: Control
-
-# Role-specific containers
 var _head_layer: Control
 var _arms_layer: Control
 var _legs_layer: Control
 
-# Shared top role switcher hint (for Solo testing) & speech toast
 var _solo_strip: Label
 var _speech_panel: PanelContainer
 var _speech_label: Label
@@ -50,17 +47,42 @@ func _ready() -> void:
 	visible = false
 
 
-func _box_style(bg: Color, border: Color, radius: int = 8) -> StyleBoxFlat:
+func _box_style(bg: Color, border: Color, radius: int = 10, pad_h: int = 14, pad_v: int = 10) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 6
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
 	return sb
+
+
+func _make_lining_rect(al: float, at: float, ar: float, ab: float, tint: Color) -> Control:
+	var tex: Texture2D = VisualAssets.get_texture("res://assets/textures/trenchcoat_lining.png")
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.stretch_mode = TextureRect.STRETCH_TILE
+		tr.modulate = tint
+		tr.anchor_left = al
+		tr.anchor_top = at
+		tr.anchor_right = ar
+		tr.anchor_bottom = ab
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return tr
+	var cr := ColorRect.new()
+	cr.color = Color(0.11, 0.08, 0.05, 0.94)
+	cr.anchor_left = al
+	cr.anchor_top = at
+	cr.anchor_right = ar
+	cr.anchor_bottom = ab
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return cr
 
 
 func _build_ui() -> void:
@@ -82,11 +104,10 @@ func _build_head_layer() -> void:
 	_head_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_head_layer)
 
-	# Top-left: Shopping List + Clerk Voice (HEAD ONLY!)
 	var lp := PanelContainer.new()
-	lp.position = Vector2(16, 16)
-	lp.custom_minimum_size = Vector2(310, 0)
-	lp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.12, 0.18, 0.88), Color(0.32, 0.82, 0.56)))
+	lp.position = Vector2(16, 26)
+	lp.custom_minimum_size = Vector2(330, 0)
+	lp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.12, 0.19, 0.90), Color(0.32, 0.86, 0.58)))
 	_head_layer.add_child(lp)
 
 	var lv := VBoxContainer.new()
@@ -94,30 +115,29 @@ func _build_head_layer() -> void:
 	lp.add_child(lv)
 
 	var ht := Label.new()
-	ht.text = "🎩 [상단 · 머리 1인칭] 눈·귀·입 담당"
+	ht.text = "🎩 [상단 · 머리 1인칭] 시야 · 청각 · 입"
 	ht.add_theme_font_size_override("font_size", 15)
-	ht.add_theme_color_override("font_color", Color(0.55, 1.0, 0.72))
+	ht.add_theme_color_override("font_color", Color(0.55, 1.0, 0.74))
 	lv.add_child(ht)
 
 	_head_list_lbl = Label.new()
 	_head_list_lbl.add_theme_font_size_override("font_size", 13)
-	_head_list_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 0.98))
+	_head_list_lbl.add_theme_color_override("font_color", Color(0.93, 0.96, 0.99))
 	lv.add_child(_head_list_lbl)
 
 	_head_clerk_lbl = Label.new()
 	_head_clerk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_head_clerk_lbl.add_theme_font_size_override("font_size", 13)
-	_head_clerk_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45))
+	_head_clerk_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.44))
 	lv.add_child(_head_clerk_lbl)
 
-	# Top-right: Suspicion Meter + Slipping Mustache alert (HEAD ONLY!)
 	var rp := PanelContainer.new()
 	rp.anchor_left = 1.0
 	rp.anchor_right = 1.0
-	rp.offset_left = -310
-	rp.offset_top = 16
+	rp.offset_left = -325
+	rp.offset_top = 26
 	rp.offset_right = -16
-	rp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.12, 0.18, 0.88), Color(0.88, 0.62, 0.24)))
+	rp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.12, 0.19, 0.90), Color(0.92, 0.65, 0.24)))
 	_head_layer.add_child(rp)
 
 	var rv := VBoxContainer.new()
@@ -133,7 +153,7 @@ func _build_head_layer() -> void:
 	_head_susp_bar.min_value = 0
 	_head_susp_bar.max_value = 100
 	_head_susp_bar.show_percentage = false
-	_head_susp_bar.custom_minimum_size = Vector2(265, 16)
+	_head_susp_bar.custom_minimum_size = Vector2(280, 16)
 	rv.add_child(_head_susp_bar)
 
 	_head_mustache_lbl = Label.new()
@@ -142,10 +162,10 @@ func _build_head_layer() -> void:
 	rv.add_child(_head_mustache_lbl)
 
 	var blind_note := Label.new()
-	blind_note.text = "※ 균형 게이지·발밑·물건 촉감은 안 보임 (동료에게 물어보세요!)"
+	blind_note.text = "맹점: 균형·발밑 함정·물건 진짜 여부·주머니 카드는 안 보입니다!"
 	blind_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	blind_note.add_theme_font_size_override("font_size", 11)
-	blind_note.add_theme_color_override("font_color", Color(0.65, 0.74, 0.84))
+	blind_note.add_theme_color_override("font_color", Color(0.68, 0.76, 0.86))
 	rv.add_child(blind_note)
 
 
@@ -155,28 +175,17 @@ func _build_arms_layer() -> void:
 	_arms_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_arms_layer)
 
-	# Coat-collar upper & side framing (Arms peeks out from chest/sleeves, near-sighted!)
-	var collar_col := Color(0.14, 0.10, 0.06, 0.86)
-	var bars := [
-		[0.0, 0.0, 1.0, 0.16],
-		[0.0, 0.16, 0.12, 1.0],
-		[0.88, 0.16, 1.0, 1.0],
-	]
-	for b in bars:
-		var cr := ColorRect.new()
-		cr.color = collar_col
-		cr.anchor_left = b[0]
-		cr.anchor_top = b[1]
-		cr.anchor_right = b[2]
-		cr.anchor_bottom = b[3]
-		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_arms_layer.add_child(cr)
+	# Textured trenchcoat lapel vignette around chest/sleeve opening!
+	var lapel_tint := Color(0.68, 0.62, 0.56, 0.94)
+	_arms_layer.add_child(_make_lining_rect(0.0, 0.0, 1.0, 0.13, lapel_tint))
+	_arms_layer.add_child(_make_lining_rect(0.0, 0.13, 0.09, 1.0, lapel_tint))
+	_arms_layer.add_child(_make_lining_rect(0.91, 0.13, 1.0, 1.0, lapel_tint))
 
-	# Top-left: Tactile Feel Reader (ARMS ONLY!)
+	# Top-left: Tactile Feel Sensor (ARMS ONLY!)
 	var lp := PanelContainer.new()
-	lp.position = Vector2(16, 16)
-	lp.custom_minimum_size = Vector2(360, 0)
-	lp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.14, 0.12, 0.92), Color(0.42, 0.92, 0.45)))
+	lp.position = Vector2(18, 24)
+	lp.custom_minimum_size = Vector2(380, 0)
+	lp.add_theme_stylebox_override("panel", _box_style(Color(0.07, 0.13, 0.11, 0.94), Color(0.42, 0.94, 0.48)))
 	_arms_layer.add_child(lp)
 
 	var lv := VBoxContainer.new()
@@ -184,26 +193,25 @@ func _build_arms_layer() -> void:
 	lp.add_child(lv)
 
 	var at := Label.new()
-	at.text = "💪 [중앙 · 양팔 1인칭] 손끝 촉감 · 주머니 · 균형 보조"
+	at.text = "💪 [중앙 · 양팔 1인칭] 손끝 촉감 판별 · 주머니 · 균형 보조"
 	at.add_theme_font_size_override("font_size", 14)
-	at.add_theme_color_override("font_color", Color(0.60, 1.0, 0.52))
+	at.add_theme_color_override("font_color", Color(0.60, 1.0, 0.54))
 	lv.add_child(at)
 
 	_arms_feel_lbl = Label.new()
-	_arms_feel_lbl.text = "✋ 손끝 감각: 진열대 물건에 가까이 다가가세요 (진짜/가짜 판별!)"
 	_arms_feel_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_arms_feel_lbl.add_theme_font_size_override("font_size", 14)
-	_arms_feel_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.56))
+	_arms_feel_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.58))
 	lv.add_child(_arms_feel_lbl)
 
-	# Top-right: Arm Tuck & Balance Assist Status
+	# Top-right: Hand Exposure & Balance Assist
 	var rp := PanelContainer.new()
 	rp.anchor_left = 1.0
 	rp.anchor_right = 1.0
-	rp.offset_left = -320
-	rp.offset_top = 16
-	rp.offset_right = -16
-	rp.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.14, 0.12, 0.92), Color(0.35, 0.72, 0.88)))
+	rp.offset_left = -335
+	rp.offset_top = 24
+	rp.offset_right = -18
+	rp.add_theme_stylebox_override("panel", _box_style(Color(0.07, 0.13, 0.14, 0.94), Color(0.36, 0.78, 0.94)))
 	_arms_layer.add_child(rp)
 
 	var rv := VBoxContainer.new()
@@ -211,55 +219,74 @@ func _build_arms_layer() -> void:
 	rp.add_child(rv)
 
 	_arms_status_lbl = Label.new()
-	_arms_status_lbl.text = "👐 팔 상태: 밖으로 나와 있음 (경비원 앞 [Shift] 숨기기!)"
 	_arms_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_arms_status_lbl.add_theme_font_size_override("font_size", 13)
 	rv.add_child(_arms_status_lbl)
 
 	var anote := Label.new()
-	anote.text = "※ 경비원 시선·점원 요구·균형 게이지는 안 보임! [Q/E] 팔 벌려 균형 보조"
+	anote.text = "맹점: 경비원·점원 대사·균형 게이지 안 보임 | [Q/E] 팔 벌려 균형 보조"
 	anote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	anote.add_theme_font_size_override("font_size", 11)
-	anote.add_theme_color_override("font_color", Color(0.68, 0.78, 0.84))
+	anote.add_theme_color_override("font_color", Color(0.70, 0.80, 0.88))
 	rv.add_child(anote)
 
-	# Bottom-left: Coat Inner Pocket Cards (ARMS ONLY!)
+	# Bottom-Left: Illustrated Coat Inner Pocket Card Deck!
 	var pocket := PanelContainer.new()
 	pocket.anchor_top = 1.0
 	pocket.anchor_bottom = 1.0
-	pocket.offset_left = 16
-	pocket.offset_top = -175
-	pocket.offset_right = 460
-	pocket.offset_bottom = -92
-	pocket.add_theme_stylebox_override("panel", _box_style(Color(0.11, 0.09, 0.07, 0.92), Color(0.86, 0.68, 0.34)))
+	pocket.offset_left = 18
+	pocket.offset_top = -255
+	pocket.offset_right = 415
+	pocket.offset_bottom = -86
+	pocket.add_theme_stylebox_override("panel", _box_style(Color(0.11, 0.09, 0.07, 0.94), Color(0.88, 0.70, 0.34), 10, 10, 8))
 	_arms_layer.add_child(pocket)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 4)
+	pv.add_theme_constant_override("separation", 6)
 	pocket.add_child(pv)
 
 	var pt := Label.new()
-	pt.text = "🧥 코트 안 주머니 (계산대에서 머리가 부른 카드를 꺼내세요!)"
+	pt.text = "🧥 코트 안 주머니 카드 (계산대에서 머리가 부른 카드를 클릭 / Z·X·C!)"
 	pt.add_theme_font_size_override("font_size", 12)
-	pt.add_theme_color_override("font_color", Color(1.0, 0.88, 0.55))
+	pt.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56))
 	pv.add_child(pt)
 
 	var card_row := HBoxContainer.new()
-	card_row.add_theme_constant_override("separation", 6)
+	card_row.add_theme_constant_override("separation", 8)
 	pv.add_child(card_row)
 
 	var cards := [
-		{"id": "cash", "label": "[Z] 💵 초록 지구 현금"},
-		{"id": "id", "label": "[X] 🪪 파란 가짜 신분증"},
-		{"id": "ufo", "label": "[C] 🛸 우주선 면허증"},
+		{"id": "cash", "key": "[Z] 현금", "tex": "res://assets/ui/card_cash.png"},
+		{"id": "id", "key": "[X] 신분증", "tex": "res://assets/ui/card_id.png"},
+		{"id": "ufo", "key": "[C] UFO면허", "tex": "res://assets/ui/card_ufo.png"},
 	]
 	for cd in cards:
+		var slot := VBoxContainer.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.add_theme_constant_override("separation", 3)
+		card_row.add_child(slot)
+
+		var tex: Texture2D = VisualAssets.get_texture(cd["tex"])
+		if tex != null:
+			var tr := TextureRect.new()
+			tr.texture = tex
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.custom_minimum_size = Vector2(96, 108)
+			tr.mouse_filter = Control.MOUSE_FILTER_PASS
+			var cid_img: String = cd["id"]
+			tr.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+					card_clicked.emit(cid_img)
+			)
+			slot.add_child(tr)
+
 		var btn := Button.new()
-		btn.text = cd["label"]
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.text = cd["key"]
+		btn.custom_minimum_size = Vector2(0, 26)
 		var cid: String = cd["id"]
 		btn.pressed.connect(func(): card_clicked.emit(cid))
-		card_row.add_child(btn)
+		slot.add_child(btn)
 
 
 func _build_legs_layer() -> void:
@@ -268,38 +295,23 @@ func _build_legs_layer() -> void:
 	_legs_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_legs_layer)
 
-	# Dark trenchcoat lining shutter covering the UPPER 52% — LEGS ONLY sees the floor ahead!
-	var top_shutter := ColorRect.new()
-	top_shutter.color = Color(0.10, 0.07, 0.04, 0.96)
-	top_shutter.anchor_left = 0.0
-	top_shutter.anchor_top = 0.0
-	top_shutter.anchor_right = 1.0
-	top_shutter.anchor_bottom = 0.52
-	top_shutter.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_legs_layer.add_child(top_shutter)
+	# Textured plaid trenchcoat lining covering upper 50% — LEGS only sees floor under hem!
+	var lining_tint := Color(0.62, 0.56, 0.50, 0.98)
+	_legs_layer.add_child(_make_lining_rect(0.0, 0.0, 1.0, 0.50, lining_tint))
+	_legs_layer.add_child(_make_lining_rect(0.0, 0.50, 0.13, 1.0, lining_tint))
+	_legs_layer.add_child(_make_lining_rect(0.87, 0.50, 1.0, 1.0, lining_tint))
 
-	for sx in [[0.0, 0.14], [0.86, 1.0]]:
-		var side_s := ColorRect.new()
-		side_s.color = Color(0.10, 0.07, 0.04, 0.92)
-		side_s.anchor_left = sx[0]
-		side_s.anchor_right = sx[1]
-		side_s.anchor_top = 0.52
-		side_s.anchor_bottom = 1.0
-		side_s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_legs_layer.add_child(side_s)
-
-	# Inside the dark coat lining: EXCLUSIVE GIANT BALANCE GAUGE + STANCE + FLOOR HAZARD!
 	var center := CenterContainer.new()
 	center.anchor_left = 0.15
 	center.anchor_right = 0.85
-	center.anchor_top = 0.04
-	center.anchor_bottom = 0.48
+	center.anchor_top = 0.05
+	center.anchor_bottom = 0.47
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legs_layer.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(460, 0)
-	panel.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.10, 0.15, 0.94), Color(0.95, 0.72, 0.25), 10))
+	panel.custom_minimum_size = Vector2(480, 0)
+	panel.add_theme_stylebox_override("panel", _box_style(Color(0.07, 0.09, 0.14, 0.94), Color(0.96, 0.74, 0.24), 12))
 	center.add_child(panel)
 
 	var lv := VBoxContainer.new()
@@ -307,44 +319,42 @@ func _build_legs_layer() -> void:
 	panel.add_child(lv)
 
 	var lt := Label.new()
-	lt.text = "🦵 [하단 · 다리 1인칭] 코트 속 — 발밑 & 균형 전담"
+	lt.text = "🦵 [하단 · 다리 1인칭] 코트 안감 속 — 발밑 시야 & 균형 전담"
 	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lt.add_theme_font_size_override("font_size", 16)
-	lt.add_theme_color_override("font_color", Color(1.0, 0.85, 0.38))
+	lt.add_theme_color_override("font_color", Color(1.0, 0.86, 0.40))
 	lv.add_child(lt)
 
 	var bal_lbl := Label.new()
-	bal_lbl.text = "⚖️ 트렌치코트 균형 게이지 (오직 다리만 보임! Q/E 또는 ←/→)"
+	bal_lbl.text = "⚖️ 트렌치코트 균형 게이지 (오직 다리에게만 보임! Q/E 또는 ←/→)"
 	bal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bal_lbl.add_theme_font_size_override("font_size", 13)
 	lv.add_child(bal_lbl)
 
 	var track := ColorRect.new()
-	track.custom_minimum_size = Vector2(420, 24)
-	track.color = Color(0.18, 0.22, 0.30)
+	track.custom_minimum_size = Vector2(440, 24)
+	track.color = Color(0.16, 0.20, 0.28)
 	lv.add_child(track)
 
 	var mid_mark := ColorRect.new()
-	mid_mark.color = Color(0.32, 0.95, 0.60, 0.65)
-	mid_mark.position = Vector2(207, 0)
+	mid_mark.color = Color(0.32, 0.96, 0.62, 0.70)
+	mid_mark.position = Vector2(217, 0)
 	mid_mark.size = Vector2(6, 24)
 	track.add_child(mid_mark)
 
 	_legs_wobble_ptr = ColorRect.new()
 	_legs_wobble_ptr.color = Color(1.0, 0.85, 0.25)
-	_legs_wobble_ptr.position = Vector2(202, 2)
+	_legs_wobble_ptr.position = Vector2(212, 2)
 	_legs_wobble_ptr.size = Vector2(16, 20)
 	track.add_child(_legs_wobble_ptr)
 
 	_legs_stance_lbl = Label.new()
-	_legs_stance_lbl.text = "📏 현재 키: 보통  |  [Space 꾹] 까치발(높은 선반)  |  [C/Ctrl 꾹] 쪼그리기(낮은 선반)"
 	_legs_stance_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_legs_stance_lbl.add_theme_font_size_override("font_size", 12)
 	_legs_stance_lbl.add_theme_color_override("font_color", Color(0.76, 0.92, 1.0))
 	lv.add_child(_legs_stance_lbl)
 
 	_legs_hazard_lbl = Label.new()
-	_legs_hazard_lbl.text = "👟 발밑 안전 — 머리 외계인의 방향 지시를 들으세요!"
 	_legs_hazard_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_legs_hazard_lbl.add_theme_font_size_override("font_size", 13)
 	_legs_hazard_lbl.add_theme_color_override("font_color", Color(0.65, 0.96, 0.72))
@@ -352,24 +362,22 @@ func _build_legs_layer() -> void:
 
 
 func _build_shared_overlays() -> void:
-	# Top-center solo role-switch banner (only shown in Solo mode)
 	_solo_strip = Label.new()
-	_solo_strip.anchor_left = 0.25
-	_solo_strip.anchor_right = 0.75
+	_solo_strip.anchor_left = 0.20
+	_solo_strip.anchor_right = 0.80
 	_solo_strip.offset_top = 4
 	_solo_strip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_solo_strip.add_theme_font_size_override("font_size", 12)
-	_solo_strip.add_theme_color_override("font_color", Color(0.82, 0.92, 1.0))
+	_solo_strip.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
 	_root.add_child(_solo_strip)
 
-	# Bottom-center toast + prompt
 	var bvbox := VBoxContainer.new()
-	bvbox.anchor_left = 0.12
-	bvbox.anchor_right = 0.88
+	bvbox.anchor_left = 0.14
+	bvbox.anchor_right = 0.86
 	bvbox.anchor_top = 1.0
 	bvbox.anchor_bottom = 1.0
-	bvbox.offset_top = -100
-	bvbox.offset_bottom = -10
+	bvbox.offset_top = -84
+	bvbox.offset_bottom = -8
 	bvbox.alignment = BoxContainer.ALIGNMENT_END
 	bvbox.add_theme_constant_override("separation", 5)
 	bvbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -378,7 +386,7 @@ func _build_shared_overlays() -> void:
 	_speech_panel = PanelContainer.new()
 	_speech_panel.visible = false
 	_speech_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_speech_panel.add_theme_stylebox_override("panel", _box_style(Color(0.09, 0.20, 0.14, 0.94), Color(0.38, 0.92, 0.52)))
+	_speech_panel.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.20, 0.14, 0.95), Color(0.38, 0.94, 0.54), 8, 12, 6))
 	bvbox.add_child(_speech_panel)
 
 	_speech_label = Label.new()
@@ -388,12 +396,12 @@ func _build_shared_overlays() -> void:
 
 	var pp := PanelContainer.new()
 	pp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	pp.add_theme_stylebox_override("panel", _box_style(Color(0.07, 0.10, 0.16, 0.88), Color(0.42, 0.52, 0.66)))
+	pp.add_theme_stylebox_override("panel", _box_style(Color(0.07, 0.10, 0.16, 0.90), Color(0.42, 0.54, 0.68), 8, 12, 6))
 	bvbox.add_child(pp)
 
 	_prompt_label = Label.new()
 	_prompt_label.add_theme_font_size_override("font_size", 13)
-	_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56))
+	_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.58))
 	pp.add_child(_prompt_label)
 
 
@@ -404,7 +412,7 @@ func _build_end_modal() -> void:
 	_root.add_child(_end_panel)
 
 	var modal := PanelContainer.new()
-	modal.custom_minimum_size = Vector2(460, 0)
+	modal.custom_minimum_size = Vector2(470, 0)
 	modal.add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.11, 0.17, 0.96), Color(0.38, 0.92, 0.58), 12))
 	_end_panel.add_child(modal)
 
@@ -462,7 +470,7 @@ func update_role_hud(state: Dictionary) -> void:
 
 	if NetworkManager.is_solo:
 		var strict_str := "엄격 체험(해당 부위만 조작)" if NetworkManager.solo_strict_controls else "편의 테스트(WASD 공용 이동)"
-		_solo_strip.text = "[1] 머리 · [2] 양팔 · [3] 다리 1인칭 전환  |  [Tab] %s  |  [Esc] 로비" % strict_str
+		_solo_strip.text = "[1] 머리 · [2] 양팔 · [3] 다리 1인칭 전환  |  [Tab] %s  |  [M] 음소거  |  [Esc] 로비" % strict_str
 		_solo_strip.visible = true
 	else:
 		_solo_strip.visible = false
@@ -489,7 +497,7 @@ func update_role_hud(state: Dictionary) -> void:
 		_arms_feel_lbl.text = state["arms_feel_text"]
 		var tucked: bool = state["arms_tucked"]
 		if tucked:
-			_arms_status_lbl.text = "🧥 차렷 자세! 초록 손 숨김 완료 (안전)"
+			_arms_status_lbl.text = "🧥 차렷 자세! 초록 손 숨김 완료 (경비원 안전)"
 			_arms_status_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.65))
 		else:
 			_arms_status_lbl.text = "👐 초록 손 노출 중! (경비원 앞에서는 [Shift] 꾹 눌러 숨기세요!)"
@@ -497,7 +505,7 @@ func update_role_hud(state: Dictionary) -> void:
 
 	elif role == NetworkManager.Role.LEGS:
 		var wob: float = state["wobble"]
-		var px: float = clampf((wob + 1.0) * 0.5, 0.0, 1.0) * (420.0 - 16.0)
+		var px: float = clampf((wob + 1.0) * 0.5, 0.0, 1.0) * (440.0 - 16.0)
 		_legs_wobble_ptr.position.x = px
 		_legs_wobble_ptr.color = Color(1.0, 0.28, 0.25) if absf(wob) > 0.62 else Color(1.0, 0.86, 0.28)
 		var st_name: String = "⬆ 까치발 (높은 선반 닿음 · 균형 불안정!)" if state["stance"] == "high" else ("⬇ 쪼그리기 (낮은 선반 닿음)" if state["stance"] == "low" else "보통 키 ([Space] 까치발 / [C·Ctrl] 쪼그리기)")

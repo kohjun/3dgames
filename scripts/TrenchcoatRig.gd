@@ -1,10 +1,9 @@
 extends CharacterBody3D
 
-## True 1st-Person 3-Alien Trenchcoat Rig!
-## Every alien is locked to their own 1st-person body section with balanced, interdependent actions:
-## - [1] HEAD (상단): Full sight + Mouse/J-L look + [E] Fix slipping fake mustache + [R] Clumsy human greeting + [F] 3D Ping
-## - [2] ARMS (중앙): 1st-person alien hands + [Q/E] Arm counter-balance + [Shift] Tuck hands (hide!) + [Click/F] Grab + [Z/X/C] Pocket cards
-## - [3] LEGS (하단): Floor-level hem view + [WASD] Move + [Left/Right] Balance + [Space] Tiptoe (High shelf) + [C] Crouch (Low shelf)
+## Stylized Toon 1st-Person 3-Alien Trenchcoat Rig!
+## - [1] HEAD (상단): Fedora hat brim + sculpted handlebar mustache that droops + nervous sweat drop + full mart view
+## - [2] ARMS (중앙): Textured coat cuffs + articulated 3-fingered green alien hands with tactile color/shiver reactions + 3D held Pocket Card!
+## - [3] LEGS (하단): Articulated 3-toed webbed alien feet with claws + camera tilt roll + tiptoe/crouch springs!
 
 signal action_grab_requested(grab_world_pos: Vector3, height_stance: String)
 signal card_presented(card_id: String)
@@ -25,11 +24,17 @@ const BLUFF_LINES := [
 	"저는 키 2미터의 지극히 정상적인 인간 고객입니다!",
 ]
 
+const CARD_TEX_PATHS := {
+	"cash": "res://assets/ui/card_cash.png",
+	"id": "res://assets/ui/card_id.png",
+	"ufo": "res://assets/ui/card_ufo.png",
+}
+
 var wobble: float = 0.0
 var wobble_vel: float = 0.0
-var mustache_slip: float = 0.0 # 0.0 (neat) .. 1.0 (hanging off face — guard suspicion!)
-var height_offset: float = 0.0 # -0.48 (crouch) .. 0.0 (normal) .. +0.52 (tiptoe)
-var height_stance: String = "mid" # "low" | "mid" | "high"
+var mustache_slip: float = 0.0
+var height_offset: float = 0.0
+var height_stance: String = "mid"
 
 var is_collapsed: bool = false
 var collapse_timer: float = 0.0
@@ -40,8 +45,11 @@ var bluff_cooldown: float = 0.0
 
 var head_yaw_offset: float = 0.0
 var head_pitch: float = -0.06
-var active_role_view: int = 0 # 0=HEAD, 1=ARMS, 2=LEGS
+var active_role_view: int = 0
 
+var _tactile_mode: String = "none" # "none" | "real_cold" | "real_good" | "fake_bad"
+var _held_card_timer: float = 0.0
+var _nervous_level: float = 0.0
 var _step_accum: float = 0.0
 var _wobble_sfx_cd: float = 0.0
 var _slip_cooldown: float = 0.0
@@ -50,7 +58,7 @@ var _time: float = 0.0
 # Networked role input buffers (on Host)
 var _net_legs_move: Vector2 = Vector2.ZERO
 var _net_legs_balance: float = 0.0
-var _net_legs_stance: int = 0 # -1 crouch, 0 mid, +1 tiptoe
+var _net_legs_stance: int = 0
 var _net_arms_balance: float = 0.0
 var _net_arms_tucked: bool = false
 var _net_head_yaw: float = 0.0
@@ -59,12 +67,15 @@ var _net_head_yaw: float = 0.0
 var _body_pivot: Node3D
 var _coat_mesh: Node3D
 var _head_pivot: Node3D
-var _fp_mustache: MeshInstance3D
+var _fp_mustache: Node3D
+var _fp_sweat_drop: MeshInstance3D
 var _arms_view_pivot: Node3D
 var _left_arm_pivot: Node3D
 var _right_arm_pivot: Node3D
-var _left_foot: MeshInstance3D
-var _right_foot: MeshInstance3D
+var _alien_hand_mat: StandardMaterial3D
+var _held_card_mesh: MeshInstance3D
+var _left_foot: Node3D
+var _right_foot: Node3D
 var _collapsed_group: Node3D
 var _grab_point: Marker3D
 
@@ -91,17 +102,6 @@ func _build_collision() -> void:
 	add_child(col)
 
 
-func _mat(color: Color, roughness: float = 0.48, emit: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
-	if emit > 0.0:
-		m.emission_enabled = true
-		m.emission = color
-		m.emission_energy_multiplier = emit
-	return m
-
-
 func _build_visuals() -> void:
 	_body_pivot = Node3D.new()
 	add_child(_body_pivot)
@@ -109,109 +109,216 @@ func _build_visuals() -> void:
 	_coat_mesh = Node3D.new()
 	_body_pivot.add_child(_coat_mesh)
 
-	var coat_mat := _mat(Color(0.76, 0.60, 0.38), 0.68)
-	var dark_coat := _mat(Color(0.42, 0.30, 0.17), 0.72)
-	var alien_hand_mat := _mat(Color(0.42, 0.94, 0.42), 0.32)
-	var alien_foot_mat := _mat(Color(0.28, 0.82, 0.46), 0.35)
-	var hat_mat := _mat(Color(0.24, 0.30, 0.38), 0.6)
+	var coat_mat: StandardMaterial3D = VisualAssets.make_toon_mat(
+		Color.WHITE,
+		0.62,
+		0.013,
+		0.0,
+		"res://assets/textures/trenchcoat_fabric.png",
+		Vector3(2.0, 2.0, 1.0)
+	)
+	var button_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.28, 0.20, 0.12), 0.45, 0.006)
+	_alien_hand_mat = VisualAssets.make_toon_mat(Color(0.38, 0.92, 0.44), 0.30, 0.010)
+	var pad_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.72, 1.0, 0.66), 0.25, 0.006)
+	var foot_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.26, 0.84, 0.46), 0.34, 0.011)
+	var claw_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.95, 0.96, 0.84), 0.30, 0.006)
+	var hat_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.22, 0.27, 0.35), 0.55, 0.010)
+	var ribbon_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.88, 0.50, 0.14), 0.45, 0.0)
 
-	# Coat lower shell (around torso)
+	# Textured Trenchcoat torso shell
 	var coat := MeshInstance3D.new()
 	var c_cyl := CylinderMesh.new()
 	c_cyl.top_radius = 0.35
-	c_cyl.bottom_radius = 0.52
-	c_cyl.height = 1.48
+	c_cyl.bottom_radius = 0.53
+	c_cyl.height = 1.50
 	coat.mesh = c_cyl
 	coat.position.y = 1.06
 	coat.material_override = coat_mat
 	_coat_mesh.add_child(coat)
 
-	# Bottom alien waddling feet (visible in Legs 1st-person view!)
-	var foot_mesh := BoxMesh.new()
-	foot_mesh.size = Vector3(0.20, 0.14, 0.38)
-	_left_foot = MeshInstance3D.new()
-	_left_foot.mesh = foot_mesh
-	_left_foot.position = Vector3(-0.22, 0.08, -0.58)
-	_left_foot.material_override = alien_foot_mat
-	_coat_mesh.add_child(_left_foot)
+	# --- LEGS 1st-person 3-Toed Webbed Alien Feet with Claws! ---
+	for side_idx in range(2):
+		var sx: float = -0.23 if side_idx == 0 else 0.23
+		var froot := Node3D.new()
+		froot.position = Vector3(sx, 0.07, -0.58)
+		_coat_mesh.add_child(froot)
+		if side_idx == 0:
+			_left_foot = froot
+		else:
+			_right_foot = froot
 
-	_right_foot = MeshInstance3D.new()
-	_right_foot.mesh = foot_mesh
-	_right_foot.position = Vector3(0.22, 0.08, -0.58)
-	_right_foot.material_override = alien_foot_mat
-	_coat_mesh.add_child(_right_foot)
+		var palm := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.20, 0.11, 0.28)
+		palm.mesh = pm
+		palm.material_override = foot_mat
+		froot.add_child(palm)
 
-	# --- ARMS 1st-person viewmodel (visible from CamArms!) ---
+		for toe_i in range(-1, 2):
+			var toe := MeshInstance3D.new()
+			var tm := CapsuleMesh.new()
+			tm.radius = 0.042
+			tm.height = 0.18
+			toe.mesh = tm
+			toe.rotation_degrees = Vector3(90.0, -toe_i * 18.0, 0.0)
+			toe.position = Vector3(toe_i * 0.068, -0.01, -0.17)
+			toe.material_override = foot_mat
+			froot.add_child(toe)
+
+			var claw := MeshInstance3D.new()
+			var cm := SphereMesh.new()
+			cm.radius = 0.025
+			cm.height = 0.06
+			claw.mesh = cm
+			claw.position = Vector3(toe_i * 0.082, -0.02, -0.26)
+			claw.material_override = claw_mat
+			froot.add_child(claw)
+
+	# --- ARMS 1st-person Textured Sleeves + 3-Fingered Alien Hands + Held Card! ---
 	_arms_view_pivot = Node3D.new()
 	_arms_view_pivot.position = Vector3(0.0, 1.32, -0.25)
 	_coat_mesh.add_child(_arms_view_pivot)
 
-	var sleeve_mesh := BoxMesh.new()
-	sleeve_mesh.size = Vector3(0.16, 0.16, 0.68)
-	var hand_mesh := SphereMesh.new()
-	hand_mesh.radius = 0.11
-	hand_mesh.height = 0.22
+	for arm_idx in range(2):
+		var is_right := (arm_idx == 1)
+		var sx: float = 0.34 if is_right else -0.34
+		var apivot := Node3D.new()
+		apivot.position = Vector3(sx, -0.14, -0.10)
+		_arms_view_pivot.add_child(apivot)
+		if is_right:
+			_right_arm_pivot = apivot
+		else:
+			_left_arm_pivot = apivot
 
-	_left_arm_pivot = Node3D.new()
-	_left_arm_pivot.position = Vector3(-0.34, -0.14, -0.10)
-	_arms_view_pivot.add_child(_left_arm_pivot)
+		# Textured trenchcoat sleeve + cuff strap + button
+		var sleeve := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = 0.095
+		sm.bottom_radius = 0.115
+		sm.height = 0.66
+		sleeve.mesh = sm
+		sleeve.rotation_degrees.x = 90.0
+		sleeve.position = Vector3(0, 0, -0.33)
+		sleeve.material_override = coat_mat
+		apivot.add_child(sleeve)
 
-	var l_sleeve := MeshInstance3D.new()
-	l_sleeve.mesh = sleeve_mesh
-	l_sleeve.position = Vector3(0, 0, -0.34)
-	l_sleeve.material_override = coat_mat
-	_left_arm_pivot.add_child(l_sleeve)
+		var cuff_btn := MeshInstance3D.new()
+		var cbm := CylinderMesh.new()
+		cbm.top_radius = 0.024
+		cbm.bottom_radius = 0.024
+		cbm.height = 0.02
+		cuff_btn.mesh = cbm
+		cuff_btn.position = Vector3(0, 0.10, -0.58)
+		cuff_btn.material_override = button_mat
+		apivot.add_child(cuff_btn)
 
-	var l_hand := MeshInstance3D.new()
-	l_hand.mesh = hand_mesh
-	l_hand.position = Vector3(0, 0, -0.72)
-	l_hand.material_override = alien_hand_mat
-	_left_arm_pivot.add_child(l_hand)
+		# Alien palm
+		var hand := MeshInstance3D.new()
+		var hm := SphereMesh.new()
+		hm.radius = 0.105
+		hm.height = 0.18
+		hand.mesh = hm
+		hand.position = Vector3(0, 0, -0.71)
+		hand.material_override = _alien_hand_mat
+		apivot.add_child(hand)
 
-	_right_arm_pivot = Node3D.new()
-	_right_arm_pivot.position = Vector3(0.34, -0.14, -0.10)
-	_arms_view_pivot.add_child(_right_arm_pivot)
+		# 3 expressive alien fingers with round suction-cup tips!
+		for f_i in range(-1, 2):
+			var finger := MeshInstance3D.new()
+			var fm := CapsuleMesh.new()
+			fm.radius = 0.028
+			fm.height = 0.16
+			finger.mesh = fm
+			finger.rotation_degrees = Vector3(78.0, -f_i * 22.0, 0.0)
+			finger.position = Vector3(f_i * 0.055, 0.01, -0.81)
+			finger.material_override = _alien_hand_mat
+			apivot.add_child(finger)
 
-	var r_sleeve := MeshInstance3D.new()
-	r_sleeve.mesh = sleeve_mesh
-	r_sleeve.position = Vector3(0, 0, -0.34)
-	r_sleeve.material_override = coat_mat
-	_right_arm_pivot.add_child(r_sleeve)
+			var tip := MeshInstance3D.new()
+			var tpm := SphereMesh.new()
+			tpm.radius = 0.035
+			tpm.height = 0.07
+			tip.mesh = tpm
+			tip.position = Vector3(f_i * 0.075, 0.02, -0.88)
+			tip.material_override = pad_mat
+			apivot.add_child(tip)
 
-	var r_hand := MeshInstance3D.new()
-	r_hand.mesh = hand_mesh
-	r_hand.position = Vector3(0, 0, -0.72)
-	r_hand.material_override = alien_hand_mat
-	_right_arm_pivot.add_child(r_hand)
+	# 3D Illustrated Pocket Card held up by Right Alien Hand when presenting at checkout!
+	_held_card_mesh = MeshInstance3D.new()
+	var card_q := QuadMesh.new()
+	card_q.size = Vector2(0.24, 0.34)
+	_held_card_mesh.mesh = card_q
+	_held_card_mesh.position = Vector3(-0.12, 0.16, -0.82)
+	_held_card_mesh.rotation_degrees = Vector3(-8.0, 14.0, 4.0)
+	_held_card_mesh.visible = false
+	_right_arm_pivot.add_child(_held_card_mesh)
 
 	_grab_point = Marker3D.new()
 	_grab_point.position = Vector3(0, 0.0, -1.25)
 	_arms_view_pivot.add_child(_grab_point)
 
-	# --- HEAD 1st-person rig (fedora brim + slipping fake mustache!) ---
+	# --- HEAD 1st-person Fedora Brim + Sculpted Handlebar Mustache + Sweat Drop! ---
 	_head_pivot = Node3D.new()
 	_head_pivot.position = Vector3(0, 2.12, 0)
 	_coat_mesh.add_child(_head_pivot)
 
-	# Fedora brim overhead (gives authentic 1st-person detective hat framing!)
 	var brim := MeshInstance3D.new()
 	var br_m := CylinderMesh.new()
-	br_m.top_radius = 0.44
-	br_m.bottom_radius = 0.46
-	br_m.height = 0.04
+	br_m.top_radius = 0.45
+	br_m.bottom_radius = 0.48
+	br_m.height = 0.036
 	brim.mesh = br_m
-	brim.position = Vector3(0, 0.28, -0.10)
+	brim.position = Vector3(0, 0.27, -0.11)
+	brim.rotation_degrees.x = 6.0
 	brim.material_override = hat_mat
 	_head_pivot.add_child(brim)
 
-	# 1st-person goofy fake mustache right under Head's nose — slides & tilts when wobbling!
-	_fp_mustache = MeshInstance3D.new()
-	var st_m := BoxMesh.new()
-	st_m.size = Vector3(0.24, 0.055, 0.03)
-	_fp_mustache.mesh = st_m
+	var hat_ribbon := MeshInstance3D.new()
+	var hr_m := CylinderMesh.new()
+	hr_m.top_radius = 0.32
+	hr_m.bottom_radius = 0.32
+	hr_m.height = 0.04
+	hat_ribbon.mesh = hr_m
+	hat_ribbon.position = Vector3(0, 0.30, -0.06)
+	hat_ribbon.material_override = ribbon_mat
+	_head_pivot.add_child(hat_ribbon)
+
+	# Multi-lobe sculpted cartoon fake mustache right under Head's nose!
+	_fp_mustache = Node3D.new()
 	_fp_mustache.position = Vector3(0.0, -0.14, -0.44)
-	_fp_mustache.material_override = _mat(Color(0.22, 0.14, 0.08), 0.85)
 	_head_pivot.add_child(_fp_mustache)
+
+	var stache_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.24, 0.15, 0.08), 0.75, 0.006)
+	for side_s in [-1.0, 1.0]:
+		var lobe := MeshInstance3D.new()
+		var lm := CapsuleMesh.new()
+		lm.radius = 0.032
+		lm.height = 0.15
+		lobe.mesh = lm
+		lobe.position = Vector3(side_s * 0.062, 0.0, 0.0)
+		lobe.rotation_degrees.z = 90.0 + side_s * 14.0
+		lobe.material_override = stache_mat
+		_fp_mustache.add_child(lobe)
+
+		var curl := MeshInstance3D.new()
+		var crm := SphereMesh.new()
+		crm.radius = 0.026
+		crm.height = 0.052
+		curl.mesh = crm
+		curl.position = Vector3(side_s * 0.132, 0.014, 0.0)
+		curl.material_override = stache_mat
+		_fp_mustache.add_child(curl)
+
+	# Nervous cartoon blue sweat drop at top-right of Head's vision when suspicion is high!
+	_fp_sweat_drop = MeshInstance3D.new()
+	var sw_m := CapsuleMesh.new()
+	sw_m.radius = 0.022
+	sw_m.height = 0.075
+	_fp_sweat_drop.mesh = sw_m
+	_fp_sweat_drop.position = Vector3(0.24, 0.12, -0.44)
+	_fp_sweat_drop.material_override = VisualAssets.make_toon_mat(Color(0.32, 0.82, 1.0), 0.15, 0.005, 0.45)
+	_fp_sweat_drop.visible = false
+	_head_pivot.add_child(_fp_sweat_drop)
 
 	# Collapsed flat coat + 3 green aliens popping out
 	_collapsed_group = Node3D.new()
@@ -220,31 +327,28 @@ func _build_visuals() -> void:
 
 	var flat_coat := MeshInstance3D.new()
 	var fc_m := BoxMesh.new()
-	fc_m.size = Vector3(1.25, 0.12, 1.55)
+	fc_m.size = Vector3(1.28, 0.14, 1.58)
 	flat_coat.mesh = fc_m
 	flat_coat.position = Vector3(0, 0.07, 0)
-	flat_coat.material_override = dark_coat
+	flat_coat.material_override = coat_mat
 	_collapsed_group.add_child(flat_coat)
 
 
 func _build_cameras() -> void:
-	# [1] HEAD 1st-person camera (high over shelves, sees fedora brim & mustache!)
 	cam_head = Camera3D.new()
 	cam_head.fov = 76.0
 	cam_head.position = Vector3(0.0, 0.04, -0.12)
 	_head_pivot.add_child(cam_head)
 
-	# [2] ARMS 1st-person camera (chest/sleeve level looking straight at green hands + close shelves!)
 	cam_arms = Camera3D.new()
 	cam_arms.fov = 74.0
-	cam_arms.far = 6.2 # Near-sighted inside coat collar — cannot see guards across mart!
-	cam_arms.position = Vector3(0.0, 0.10, 0.02)
+	cam_arms.far = 6.4
+	cam_arms.position = Vector3(0.0, 0.11, 0.03)
 	_arms_view_pivot.add_child(cam_arms)
 
-	# [3] LEGS 1st-person camera (low under coat hem, sees feet + floor puddles/bananas!)
 	cam_legs = Camera3D.new()
 	cam_legs.fov = 70.0
-	cam_legs.far = 8.0
+	cam_legs.far = 8.2
 	cam_legs.position = Vector3(0.0, 0.46, -0.20)
 	cam_legs.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
 	_coat_mesh.add_child(cam_legs)
@@ -255,6 +359,41 @@ func set_role_camera(role_idx: int) -> void:
 	cam_head.current = (active_role_view == 0)
 	cam_arms.current = (active_role_view == 1)
 	cam_legs.current = (active_role_view == 2)
+
+
+func set_tactile_feedback(mode: String) -> void:
+	if _tactile_mode == mode:
+		return
+	_tactile_mode = mode
+	if _alien_hand_mat == null:
+		return
+	match mode:
+		"real_cold":
+			_alien_hand_mat.albedo_color = Color(0.46, 0.96, 0.92)
+		"real_good":
+			_alien_hand_mat.albedo_color = Color(0.56, 1.0, 0.42)
+		"fake_bad":
+			_alien_hand_mat.albedo_color = Color(0.96, 0.56, 0.34)
+		_:
+			_alien_hand_mat.albedo_color = Color(0.38, 0.92, 0.44)
+
+
+func set_nervous_level(suspicion_pct: float) -> void:
+	_nervous_level = clampf(suspicion_pct / 100.0, 0.0, 1.0)
+
+
+func show_held_card_3d(card_id: String) -> void:
+	if not CARD_TEX_PATHS.has(card_id):
+		return
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var tex: Texture2D = VisualAssets.get_texture(CARD_TEX_PATHS[card_id])
+	if tex != null:
+		mat.albedo_texture = tex
+	_held_card_mesh.material_override = mat
+	_held_card_mesh.visible = true
+	_held_card_timer = 1.7
 
 
 func reset_rig(spawn_pos: Vector3) -> void:
@@ -274,6 +413,10 @@ func reset_rig(spawn_pos: Vector3) -> void:
 	bluff_cooldown = 0.0
 	head_yaw_offset = 0.0
 	head_pitch = -0.06
+	_held_card_timer = 0.0
+	if _held_card_mesh != null:
+		_held_card_mesh.visible = false
+	set_tactile_feedback("none")
 	_coat_mesh.visible = true
 	_collapsed_group.visible = false
 
@@ -297,7 +440,7 @@ func apply_floor_slip(kind: String) -> void:
 	var push: float = (0.78 if kind == "banana" else 0.52) * (1.0 if randf() > 0.5 else -1.0)
 	wobble_vel += push
 	mustache_slip = minf(1.0, mustache_slip + 0.35)
-	SoundFX.play_wobble()
+	SoundFX.play_slip()
 
 
 func trigger_collapse() -> void:
@@ -326,8 +469,12 @@ func _physics_process(delta: float) -> void:
 	bluff_cooldown = maxf(0.0, bluff_cooldown - delta)
 	_wobble_sfx_cd = maxf(0.0, _wobble_sfx_cd - delta)
 	_slip_cooldown = maxf(0.0, _slip_cooldown - delta)
+	if _held_card_timer > 0.0:
+		_held_card_timer -= delta
+		if _held_card_timer <= 0.0 and _held_card_mesh != null:
+			_held_card_mesh.visible = false
 
-	# --- 1. LEGS input (WASD move, Left/Right balance, Space tiptoe, C crouch) ---
+	# --- 1. LEGS input ---
 	var local_move := Vector2.ZERO
 	var local_legs_bal := 0.0
 	var local_stance: int = 0
@@ -359,7 +506,7 @@ func _physics_process(delta: float) -> void:
 		if not NetworkManager.is_host_or_solo():
 			_rpc_send_legs_input.rpc_id(1, local_move, local_legs_bal, local_stance)
 
-	# --- 2. ARMS continuous input (Q/E arm counter-balance, Shift tuck arms!) ---
+	# --- 2. ARMS continuous input ---
 	var local_arms_bal := 0.0
 	var local_tucked := false
 	if NetworkManager.can_control_role(NetworkManager.Role.ARMS):
@@ -424,7 +571,6 @@ func _simulate_host(move_in: Vector2, legs_bal: float, stance_in: int, arms_bal:
 	arms_tucked = tucked
 	arms_balance_assist = 0.0 if tucked else arms_bal
 
-	# Stance height (Tiptoe +0.52m for HIGH shelves, Crouch -0.48m for LOW shelves)
 	var target_h: float = 0.52 if stance_in > 0 else (-0.48 if stance_in < 0 else 0.0)
 	height_offset = lerpf(height_offset, target_h, minf(1.0, delta * 7.5))
 	if height_offset > 0.26:
@@ -452,7 +598,6 @@ func _simulate_host(move_in: Vector2, legs_bal: float, stance_in: int, arms_bal:
 			_step_accum = 0.0
 			SoundFX.play_step()
 
-	# Shared Coat Balance: BOTH Legs (feet) AND Arms (spreading arms) stabilize the coat!
 	var tiptoe_instability: float = 1.65 if height_stance == "high" else 1.0
 	var centrifugal := move_in.x * (0.42 + absf(move_in.y) * 0.78) * tiptoe_instability
 	var alien_sway := sin(_time * 3.2) * (0.16 if absf(move_in.y) > 0.1 or height_stance == "high" else 0.03)
@@ -466,7 +611,6 @@ func _simulate_host(move_in: Vector2, legs_bal: float, stance_in: int, arms_bal:
 	wobble_vel *= exp(-2.3 * delta)
 	wobble += wobble_vel * delta
 
-	# Mustache slowly slips off Head's face when coat wobbles!
 	if absf(wobble) > 0.30 or moved_dist > 0.04:
 		mustache_slip = minf(1.0, mustache_slip + (0.04 + absf(wobble) * 0.24) * delta)
 
@@ -491,25 +635,47 @@ func _animate_rig(delta: float) -> void:
 	_head_pivot.position.y = 2.12 + height_offset
 	_arms_view_pivot.position.y = 1.32 + height_offset
 
+	# Expressive 3-toed webbed feet waddling & tiptoeing!
 	var walk_amp := clampf(Vector2(velocity.x, velocity.z).length() / MOVE_SPEED, 0.0, 1.0)
-	var stride := sin(_time * 12.0) * 0.16 * walk_amp
+	var stride := sin(_time * 12.0) * 0.18 * walk_amp
+	var foot_pitch := -24.0 if height_stance == "high" else 0.0
 	_left_foot.position.z = -0.58 + stride
 	_right_foot.position.z = -0.58 - stride
+	_left_foot.position.y = 0.07 + maxf(0.0, -stride * 0.45)
+	_right_foot.position.y = 0.07 + maxf(0.0, stride * 0.45)
+	_left_foot.rotation_degrees.x = foot_pitch
+	_right_foot.rotation_degrees.x = foot_pitch
+	cam_legs.rotation.z = -wobble * 0.16
 
-	# Head look & 1st-person fake mustache sliding down!
+	# Head 1st-person look + drooping mustache + nervous sweat drop!
 	_head_pivot.rotation.y = lerpf(_head_pivot.rotation.y, head_yaw_offset, minf(1.0, delta * 12.0))
 	cam_head.rotation.x = head_pitch
 	_fp_mustache.position.y = -0.14 - mustache_slip * 0.11
 	_fp_mustache.position.x = mustache_slip * 0.07
 	_fp_mustache.rotation_degrees.z = 3.0 + mustache_slip * 34.0
 
-	# 1st-person Arms animation (tucked inside coat vs reaching vs balancing!)
-	var tuck_y: float = -0.42 if arms_tucked else -0.14
+	if _fp_sweat_drop != null:
+		_fp_sweat_drop.visible = (_nervous_level > 0.48 and active_role_view == 0)
+		if _fp_sweat_drop.visible:
+			_fp_sweat_drop.position.y = 0.14 - fmod(_time * 1.4, 0.22)
+
+	# Arms 1st-person tactile vibration + balance spread + card presentation!
+	var tuck_y: float = -0.44 if arms_tucked else -0.14
 	var spread: float = arms_balance_assist * 0.38
+	var jitter_x: float = 0.0
+	if _tactile_mode == "fake_bad":
+		jitter_x = sin(_time * 42.0) * 0.022
+	elif _tactile_mode == "real_cold":
+		jitter_x = sin(_time * 24.0) * 0.009
+
+	_left_arm_pivot.position.x = -0.34 + jitter_x
+	_right_arm_pivot.position.x = 0.34 - jitter_x
 	_left_arm_pivot.position.y = lerpf(_left_arm_pivot.position.y, tuck_y, minf(1.0, delta * 12.0))
 	_right_arm_pivot.position.y = lerpf(_right_arm_pivot.position.y, tuck_y, minf(1.0, delta * 12.0))
+
+	var card_lift: float = 0.32 if _held_card_timer > 0.0 else 0.0
 	_left_arm_pivot.rotation.x = arm_reach * 0.72
-	_right_arm_pivot.rotation.x = arm_reach * 0.45
+	_right_arm_pivot.rotation.x = arm_reach * 0.45 + card_lift
 	_left_arm_pivot.rotation.y = 0.25 + spread
 	_right_arm_pivot.rotation.y = -0.25 + spread
 
@@ -565,6 +731,7 @@ func trigger_arms_card(card_id: String) -> void:
 		return
 	if not NetworkManager.can_control_role(NetworkManager.Role.ARMS):
 		return
+	show_held_card_3d(card_id)
 	if NetworkManager.is_host_or_solo():
 		_do_arms_card(card_id)
 	else:
@@ -573,7 +740,7 @@ func trigger_arms_card(card_id: String) -> void:
 
 func _do_fix_mustache() -> void:
 	mustache_slip = 0.0
-	SoundFX.play_grab()
+	SoundFX.play_mustache_fix()
 	mustache_fixed.emit()
 
 
@@ -596,7 +763,8 @@ func _do_arms_grab() -> void:
 
 
 func _do_arms_card(card_id: String) -> void:
-	arm_reach = 0.9
+	arm_reach = 0.75
+	show_held_card_3d(card_id)
 	card_presented.emit(card_id)
 
 
