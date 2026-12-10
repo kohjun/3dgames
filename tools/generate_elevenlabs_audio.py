@@ -98,9 +98,14 @@ SFX_SPECS = [
 
 
 def get_api_key() -> str:
-    key = (os.environ.get("ELEVENLABS_RAW_API_KEY") or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
+    key = (
+        os.environ.get("ELEVENLABS_SK_KEY")
+        or os.environ.get("ELEVENLABS_RAW_API_KEY")
+        or os.environ.get("ELEVENLABS_API_KEY")
+        or ""
+    ).strip()
     if not key:
-        raise RuntimeError("Missing ELEVENLABS_RAW_API_KEY / ELEVENLABS_API_KEY environment variable.")
+        raise RuntimeError("Missing ELEVENLABS_SK_KEY / ELEVENLABS_RAW_API_KEY environment variable.")
     return key
 
 
