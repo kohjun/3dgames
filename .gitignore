@@ -19,3 +19,7 @@ export_presets.cfg
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Tooling cache
+__pycache__/
+*.pyc
