@@ -1,7 +1,7 @@
 extends Node
 
 ## Manages Solo 1st-person role-switching test mode and 2-3 player ENet co-op.
-## Roles: 0 = HEAD (상단), 1 = ARMS (중앙), 2 = LEGS (하단)
+## Roles: 0 = HEAD (상단·머리), 1 = ARMS (중앙·몸통), 2 = LEGS (하단·다리)
 
 enum Role {
 	HEAD = 0,
@@ -13,14 +13,14 @@ const DEFAULT_PORT: int = 7777
 const MAX_PLAYERS: int = 3
 
 const ROLE_NAMES := {
-	Role.HEAD: "🎩 상단 · 머리 (시야 · 점원 대화 · 콧수염)",
-	Role.ARMS: "💪 중앙 · 양팔 (촉감 판별 · 집기 · 주머니 카드 · 균형 보조)",
-	Role.LEGS: "🦵 하단 · 다리 (발밑 시야 · 이동 · 균형 게이지 · 까치발/쪼그리기)",
+	Role.HEAD: "상단 · 머리 (눈 · 외형 단서 · 직원 앞 표정 고치기)",
+	Role.ARMS: "중앙 · 몸통 (단추 틈 시야 · 촉감 단서 · 양팔 집기/놓기)",
+	Role.LEGS: "하단 · 다리 (완전 암흑 · 구역/높이 단서 · 바닥 진동 이동)",
 }
 
 const ROLE_SHORT := {
 	Role.HEAD: "머리",
-	Role.ARMS: "양팔",
+	Role.ARMS: "몸통",
 	Role.LEGS: "다리",
 }
 
@@ -29,7 +29,7 @@ signal status_changed(message: String)
 signal game_started
 
 var is_solo: bool = true
-## In solo mode, Tab toggles whether WASD walking also works while previewing Head/Arms.
+## In solo mode, Tab toggles whether WASD walking also works while previewing Head/Torso.
 var solo_strict_controls: bool = false
 var local_role: int = Role.HEAD
 var peer_roles: Dictionary = {} # peer_id: int -> role: int
@@ -51,14 +51,14 @@ func start_solo(start_role: int = Role.HEAD) -> void:
 	local_role = clampi(start_role, 0, 2)
 	peer_roles = {1: local_role}
 	peer_names = {1: "솔로 외계인"}
-	status_changed.emit("1인칭 솔로 테스트 시작! (1:머리 / 2:양팔 / 3:다리 전환)")
+	status_changed.emit("1인칭 솔로 테스트 시작! (1:머리 / 2:몸통 / 3:다리 전환)")
 	game_started.emit()
 
 
 func host_game(port: int = DEFAULT_PORT, player_name: String = "호스트 외계인") -> Error:
 	leave_session()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_PLAYERS)
+	var err: Error = peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
 		status_changed.emit("호스트 생성 실패 (포트 %d 사용 중)" % port)
 		return err
@@ -76,7 +76,7 @@ func host_game(port: int = DEFAULT_PORT, player_name: String = "호스트 외계
 func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT, player_name: String = "외계인") -> Error:
 	leave_session()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(address.strip_edges(), port)
+	var err: Error = peer.create_client(address.strip_edges(), port)
 	if err != OK:
 		status_changed.emit("서버 연결 실패 (%s:%d)" % [address, port])
 		return err
@@ -110,8 +110,8 @@ func can_control_role(role: int) -> bool:
 		return local_role == role
 	if multiplayer.multiplayer_peer == null:
 		return false
-	var my_id := multiplayer.get_unique_id()
-	if peer_roles.get(my_id, -1) == role:
+	var my_id: int = multiplayer.get_unique_id()
+	if int(peer_roles.get(my_id, -1)) == role:
 		return true
 	if multiplayer.is_server() and not _is_role_assigned(role):
 		return true
@@ -124,7 +124,7 @@ func is_viewing_role(role: int) -> bool:
 
 func _is_role_assigned(role: int) -> bool:
 	for pid in peer_roles.keys():
-		if peer_roles[pid] == role:
+		if int(peer_roles[pid]) == role:
 			return true
 	return false
 
@@ -157,7 +157,7 @@ func start_multiplayer_match() -> void:
 func _rpc_register_name(pname: String) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = multiplayer.get_remote_sender_id()
 	peer_names[sender] = pname
 	if not peer_roles.has(sender):
 		peer_roles[sender] = _pick_free_role()
@@ -168,12 +168,12 @@ func _rpc_register_name(pname: String) -> void:
 func _rpc_request_role(desired_role: int) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = multiplayer.get_remote_sender_id()
 	if desired_role < 0 or desired_role > 2:
 		return
-	var current_role: int = peer_roles.get(sender, Role.LEGS)
+	var current_role: int = int(peer_roles.get(sender, Role.LEGS))
 	for pid in peer_roles.keys():
-		if pid != sender and peer_roles[pid] == desired_role:
+		if pid != sender and int(peer_roles[pid]) == desired_role:
 			peer_roles[pid] = current_role
 			break
 	peer_roles[sender] = desired_role
@@ -184,9 +184,9 @@ func _rpc_request_role(desired_role: int) -> void:
 func _rpc_sync_roster(roles: Dictionary, names: Dictionary) -> void:
 	peer_roles = roles.duplicate()
 	peer_names = names.duplicate()
-	var my_id := multiplayer.get_unique_id()
+	var my_id: int = multiplayer.get_unique_id()
 	if peer_roles.has(my_id):
-		local_role = peer_roles[my_id]
+		local_role = int(peer_roles[my_id])
 	peers_changed.emit()
 
 
@@ -212,7 +212,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_connected_to_server() -> void:
-	var pname: String = peer_names.get(0, "외계인")
+	var pname: String = str(peer_names.get(0, "외계인"))
 	status_changed.emit("서버 접속 성공! 역할을 고르고 시작을 기다리세요.")
 	_rpc_register_name.rpc_id(1, pname)
 

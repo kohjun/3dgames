@@ -94,6 +94,18 @@ SFX_SPECS = [
         "duration_seconds": 2.8,
         "prompt_influence": 0.6,
     },
+    {
+        "filename": "sfx_overlord.mp3",
+        "text": "Comical dramatic cartoon alien demon overlord hologram radio transmission chime and playful sinister synth fanfare",
+        "duration_seconds": 1.6,
+        "prompt_influence": 0.6,
+    },
+    {
+        "filename": "sfx_place.mp3",
+        "text": "Crisp tactile cartoon thump and gentle clack setting a grocery carton cleanly onto a supermarket conveyor belt",
+        "duration_seconds": 0.65,
+        "prompt_influence": 0.65,
+    },
 ]
 
 
@@ -138,8 +150,11 @@ def post_elevenlabs(path: str, payload: dict, api_key: str) -> bytes:
         raise RuntimeError(f"HTTP {e.code} on {path}: {err_body}") from e
 
 
-def generate_bgm(api_key: str) -> None:
+def generate_bgm(api_key: str, force: bool = False) -> None:
     out_path = AUDIO_DIR / BGM_SPEC["filename"]
+    if not force and out_path.exists() and is_valid_mp3(out_path.read_bytes()):
+        print(f"[BGM] Skipping existing valid {out_path.name} ({out_path.stat().st_size} bytes)")
+        return
     print(f"[BGM] Requesting ElevenLabs Music API -> {out_path.name} ...")
     try:
         data = post_elevenlabs(
@@ -174,9 +189,12 @@ def generate_bgm(api_key: str) -> None:
     print(f"  ✓ Saved {out_path.name} via looping sound-generation ({len(data)} bytes)")
 
 
-def generate_all_sfx(api_key: str) -> None:
+def generate_all_sfx(api_key: str, force: bool = False) -> None:
     for spec in SFX_SPECS:
         out_path = AUDIO_DIR / spec["filename"]
+        if not force and out_path.exists() and is_valid_mp3(out_path.read_bytes()):
+            print(f"[SFX] Skipping existing valid {out_path.name} ({out_path.stat().st_size} bytes)")
+            continue
         print(f"[SFX] Generating {out_path.name} ...")
         data = post_elevenlabs(
             "/v1/sound-generation?output_format=mp3_44100_128",
@@ -195,11 +213,12 @@ def generate_all_sfx(api_key: str) -> None:
 
 def main() -> int:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    force = "--force" in sys.argv[1:]
     try:
         api_key = get_api_key()
-        generate_bgm(api_key)
-        generate_all_sfx(api_key)
-        print(f"\nAll 13 ElevenLabs audio files saved to {AUDIO_DIR}!")
+        generate_bgm(api_key, force=force)
+        generate_all_sfx(api_key, force=force)
+        print(f"\nAll {1 + len(SFX_SPECS)} ElevenLabs audio files ready in {AUDIO_DIR}!")
         return 0
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -208,3 +227,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

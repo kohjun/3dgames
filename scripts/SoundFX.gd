@@ -22,6 +22,8 @@ const CLIP_FILES := {
 	"ping": "sfx_ping.mp3",
 	"collapse": "sfx_collapse.mp3",
 	"victory": "sfx_victory.mp3",
+	"overlord": "sfx_overlord.mp3",
+	"place": "sfx_place.mp3",
 }
 
 var muted: bool = false
@@ -322,6 +324,22 @@ func play_collapse() -> void:
 func play_victory() -> void:
 	if _play_clip("victory", -2.0, 1.0, 1.0):
 		return
-	var notes := [523.25, 659.25, 783.99, 1046.5, 1318.51]
+	var notes: Array = [523.25, 659.25, 783.99, 1046.5, 1318.51]
 	for i in range(notes.size()):
 		_add_voice(notes[i], notes[i], 0.22 if i == 4 else 0.10, "triangle", 0.22, i * 0.09)
+
+
+func play_overlord_decree() -> void:
+	if _play_clip("overlord", -2.5, 0.98, 1.02):
+		return
+	_add_voice(220.0, 330.0, 0.14, "square", 0.16, 0.0)
+	_add_voice(330.0, 260.0, 0.14, "triangle", 0.18, 0.12)
+	_add_voice(440.0, 587.33, 0.22, "triangle", 0.20, 0.24)
+
+
+func play_place() -> void:
+	if _play_clip("place", -3.5, 0.94, 1.06):
+		return
+	_add_voice(195.0, 92.0, 0.09, "triangle", 0.24, 0.0)
+	_add_voice(440.0, 260.0, 0.05, "noise", 0.10, 0.02)
+

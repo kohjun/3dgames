@@ -222,6 +222,41 @@ def process_pocket_cards() -> None:
         card.save(UI_DIR / out_name, optimize=True)
 
 
+def process_new_peak_bombanana_assets() -> None:
+    # 1. Alien Demon Overlord Portrait (rounded square 320x320 PNG with alpha)
+    ov = Image.open(find_latest("overlord_portrait")).convert("RGBA")
+    side = min(ov.size)
+    left = (ov.width - side) // 2
+    top = (ov.height - side) // 2
+    ov = ov.crop((left, top, left + side, top + side)).resize((320, 320), Image.Resampling.LANCZOS)
+    mask = Image.new("L", ov.size, 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.rounded_rectangle([4, 4, 315, 315], radius=34, fill=255)
+    ov.putalpha(mask)
+    ov.save(UI_DIR / "overlord_portrait.png", optimize=True)
+
+    # 2. Sunny 16:9 Lobby Key Art Banner (960x540 PNG with subtle rounded corners)
+    ka = Image.open(find_latest("lobby_key_art")).convert("RGBA")
+    ka = ka.resize((960, 540), Image.Resampling.LANCZOS)
+    ka_mask = Image.new("L", ka.size, 0)
+    km_draw = ImageDraw.Draw(ka_mask)
+    km_draw.rounded_rectangle([2, 2, 957, 537], radius=24, fill=255)
+    ka.putalpha(ka_mask)
+    ka.save(UI_DIR / "lobby_key_art.png", optimize=True)
+
+    # 3. Seamless Sunlit Mart Wallpaper Texture (512x512 RGB)
+    wp = Image.open(find_latest("tex_mart_wallpaper")).convert("RGB")
+    wp = wp.resize((512, 512), Image.Resampling.LANCZOS)
+    wp = ImageEnhance.Brightness(wp).enhance(1.04)
+    wp.save(TEX_DIR / "mart_wallpaper.png", optimize=True)
+
+    # 4. Seamless Honey-Oak Wood Shelf Plank Texture (512x512 RGB)
+    wd = Image.open(find_latest("tex_wood_shelf")).convert("RGB")
+    wd = wd.resize((512, 512), Image.Resampling.LANCZOS)
+    wd = ImageEnhance.Color(wd).enhance(1.08)
+    wd.save(TEX_DIR / "wood_shelf.png", optimize=True)
+
+
 def main() -> None:
     TEX_DIR.mkdir(parents=True, exist_ok=True)
     UI_DIR.mkdir(parents=True, exist_ok=True)
@@ -229,6 +264,7 @@ def main() -> None:
     build_mart_floor_texture()
     process_mart_posters()
     process_pocket_cards()
+    process_new_peak_bombanana_assets()
     for p in sorted((ROOT / "assets").rglob("*.png")):
         im = Image.open(p)
         print(f"{p.relative_to(ROOT)}: {im.size} {im.mode} ({p.stat().st_size} bytes)")
@@ -236,3 +272,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

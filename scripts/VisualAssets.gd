@@ -21,8 +21,11 @@ func get_texture(res_path: String) -> Texture2D:
 				err = img.load_png_from_buffer(bytes)
 			elif res_path.ends_with(".jpg") or res_path.ends_with(".jpeg"):
 				err = img.load_jpg_from_buffer(bytes)
+			elif res_path.ends_with(".svg"):
+				err = img.load_svg_from_buffer(bytes, 2.0)
 			if err == OK and not img.is_empty():
-				img.generate_mipmaps()
+				if not res_path.ends_with(".svg"):
+					img.generate_mipmaps()
 				var tex := ImageTexture.create_from_image(img)
 				_tex_cache[res_path] = tex
 				return tex
@@ -35,8 +38,8 @@ func get_texture(res_path: String) -> Texture2D:
 	return null
 
 
-func get_outline_pass(width: float = 0.014, color: Color = Color(0.10, 0.12, 0.17)) -> StandardMaterial3D:
-	var key := "%.4f_%s" % [width, color.to_html()]
+func get_outline_pass(width: float = 0.014, color: Color = Color(0.16, 0.13, 0.11)) -> StandardMaterial3D:
+	var key: String = "%.4f_%s" % [width, color.to_html()]
 	if _outline_cache.has(key):
 		return _outline_cache[key]
 
@@ -68,7 +71,7 @@ func make_toon_mat(
 	m.rim_tint = 0.35
 
 	if tex_path != "":
-		var tex := get_texture(tex_path)
+		var tex: Texture2D = get_texture(tex_path)
 		if tex != null:
 			m.albedo_texture = tex
 			m.uv1_scale = uv_scale
@@ -92,7 +95,19 @@ func make_poster_mat(tex_path: String, unshaded: bool = false) -> StandardMateri
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	else:
 		m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	var tex := get_texture(tex_path)
+	var tex: Texture2D = get_texture(tex_path)
 	if tex != null:
 		m.albedo_texture = tex
 	return m
+
+
+func make_sonar_mat(color: Color, alpha: float = 0.85, emission_energy: float = 2.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(color.r, color.g, color.b, alpha)
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = emission_energy
+	return m
+
