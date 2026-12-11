@@ -16,6 +16,7 @@ config/icon="res://icon.svg"
 VisualAssets="*res://scripts/VisualAssets.gd"
 NetworkManager="*res://scripts/NetworkManager.gd"
 SoundFX="*res://scripts/SoundFX.gd"
+VfxManager="*res://scripts/VfxManager.gd"
 
 [display]
 

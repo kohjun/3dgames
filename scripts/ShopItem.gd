@@ -1,37 +1,36 @@
 extends Node3D
 
-## Stylized Toon 3D Mart Product with 3-Way Mystery Attributes:
-## 1) Appearance (Color / Shape / Size) -> HEAD's Overlord Clue domain
-## 2) Tactile Feel (Temp / Texture / Weight) -> TORSO's Overlord Clue domain
-## 3) Shelf Height & Vibration Zone -> LEGS's Overlord Clue domain
-## All visual meshes live on Visual Layer 1 so LEGS (cull_mask=2) cannot see them!
+## Stylized Sculpted GLB 3D Mart Product with 3-Way Mystery Attributes + Layer-4 Tactile VFX!
+## - Uses smooth beveled GLB models (prop_carton.glb / prop_flatbox.glb / prop_can.glb) + warm cel shader
+## - Visual meshes live on Layer 1 (invisible to LEGS)
+## - Tactile Cold Frost Mist / Warm Rising Steam GPUParticles3D live on Layer 4 ONLY (TORSO exclusive!)
 
 var item_id: String = "item_0"
 var display_name: String = "지구 상품"
 var is_overlord_target: bool = false
-var trap_kind: String = "extra" # "target" | "trap_tactile" | "trap_appearance" | "trap_zone" | "extra"
+var trap_kind: String = "extra"
 
 # Appearance (HEAD)
 var color_key: String = "blue"
 var color_label: String = "파란색"
 var color_tint: Color = Color(0.24, 0.62, 0.96)
-var shape_key: String = "carton" # "carton" | "flatbox" | "can"
+var shape_key: String = "carton"
 var shape_label: String = "직육면체 팩"
-var size_key: String = "large" # "large" | "medium" | "small"
+var size_key: String = "large"
 var size_label: String = "큰 크기"
 
 # Tactile (TORSO)
-var temp_key: String = "cold" # "cold" | "warm"
+var temp_key: String = "cold"
 var temp_label: String = "차가움"
-var texture_key: String = "stiff" # "stiff" | "smooth"
+var texture_key: String = "stiff"
 var texture_label: String = "빳빳함"
-var weight_key: String = "heavy" # "heavy" | "light"
+var weight_key: String = "heavy"
 var weight_label: String = "묵직함"
 
 # Zone / Height (LEGS)
-var height_tier: String = "high" # "high" | "mid" | "low"
-var zone_key: String = "fridge" # "fridge" | "center" | "drinks"
-var zone_label: String = "냉장고 파란 진동 구역"
+var height_tier: String = "high"
+var zone_key: String = "fridge"
+var zone_label: String = "파란 냉장고 진동 구역"
 
 var in_world: bool = true
 var on_belt: bool = false
@@ -40,6 +39,7 @@ var home_tier: String = "mid"
 
 var _mesh_root: Node3D
 var _beacon: MeshInstance3D
+var _tactile_vfx: GPUParticles3D
 var _time: float = 0.0
 var _highlighted: bool = false
 
@@ -67,7 +67,7 @@ func setup_from_dict(d: Dictionary) -> void:
 
 	height_tier = str(d.get("height_tier", "mid"))
 	zone_key = str(d.get("zone_key", "center"))
-	zone_label = str(d.get("zone_label", "중앙 진열대 청록 진동 구역"))
+	zone_label = str(d.get("zone_label", "청록 중앙 진열대 진동 구역"))
 
 	home_pos = global_position
 	home_tier = height_tier
@@ -106,126 +106,61 @@ static func get_size_scale(s_key: String) -> float:
 		return 1.24
 	if s_key == "small":
 		return 0.68
-	return 0.95
+	return 0.96
 
 
 static func populate_product_meshes(parent: Node3D, p_color: Color, p_color_key: String, p_shape: String, p_size_key: String) -> void:
 	var sc: float = get_size_scale(p_size_key)
 	parent.scale = Vector3(sc, sc, sc)
 
-	match p_shape:
-		"carton":
-			var body := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(0.28, 0.36, 0.28)
-			body.mesh = box
-			body.position.y = 0.19
-			body.layers = 1
-			var body_col: Color = Color(0.95, 0.97, 1.0).lerp(p_color, 0.55)
-			body.material_override = VisualAssets.make_toon_mat(body_col, 0.34, 0.012)
-			parent.add_child(body)
+	var glb_path: String = "res://assets/models/prop_carton.glb"
+	if p_shape == "flatbox":
+		glb_path = "res://assets/models/prop_flatbox.glb"
+	elif p_shape == "can":
+		glb_path = "res://assets/models/prop_can.glb"
 
-			var roof := MeshInstance3D.new()
-			var prism := PrismMesh.new()
-			prism.size = Vector3(0.28, 0.12, 0.28)
-			roof.mesh = prism
-			roof.position.y = 0.43
-			roof.layers = 1
-			roof.material_override = VisualAssets.make_toon_mat(p_color, 0.34, 0.011)
-			parent.add_child(roof)
-
-			var cap := MeshInstance3D.new()
-			var cap_m := CylinderMesh.new()
-			cap_m.top_radius = 0.044
-			cap_m.bottom_radius = 0.048
-			cap_m.height = 0.046
-			cap.mesh = cap_m
-			cap.position = Vector3(0.0, 0.455, -0.065)
-			cap.rotation_degrees.x = -26.0
-			cap.layers = 1
-			cap.material_override = VisualAssets.make_toon_mat(p_color.darkened(0.22), 0.26, 0.008)
-			parent.add_child(cap)
-
-			if p_color_key == "blue":
-				var label_mat: StandardMaterial3D = VisualAssets.make_poster_mat("res://assets/textures/label_milk.png")
-				for side_z in [-0.143, 0.143]:
-					var lbl := MeshInstance3D.new()
-					var qm := QuadMesh.new()
-					qm.size = Vector2(0.24, 0.29)
-					lbl.mesh = qm
-					lbl.position = Vector3(0.0, 0.19, side_z)
-					if side_z < 0.0:
-						lbl.rotation_degrees.y = 180.0
-					lbl.layers = 1
-					lbl.material_override = label_mat
-					parent.add_child(lbl)
-			else:
-				# Vivid color band decal
-				var band := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(0.292, 0.12, 0.292)
-				band.mesh = bm
-				band.position.y = 0.20
-				band.layers = 1
-				band.material_override = VisualAssets.make_toon_mat(Color(1.0, 0.96, 0.85), 0.38, 0.0)
-				parent.add_child(band)
-
-		"flatbox":
-			var body := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(0.46, 0.11, 0.46)
-			body.mesh = box
-			body.position.y = 0.065
-			body.layers = 1
-			body.material_override = VisualAssets.make_toon_mat(p_color, 0.40, 0.012)
-			parent.add_child(body)
-
+	var glb_node: Node3D = VisualAssets.instantiate_glb(glb_path)
+	if glb_node != null:
+		parent.add_child(glb_node)
+		# Tint smoothly with product color + apply warm sunlit PEAK cel shader!
+		var tint: Color = Color.WHITE.lerp(p_color, 0.85)
+		VisualAssets.stylize_glb_tree(glb_node, 1, tint)
+		# Add crisp illustrated product label decals on matching hero variants
+		if p_shape == "carton" and p_color_key == "blue":
+			var lmat: StandardMaterial3D = VisualAssets.make_poster_mat("res://assets/textures/label_milk.png")
+			for side_z in [-0.149, 0.149]:
+				var lbl := MeshInstance3D.new()
+				var qm := QuadMesh.new()
+				qm.size = Vector2(0.22, 0.25)
+				lbl.mesh = qm
+				lbl.position = Vector3(0.0, 0.17, side_z)
+				if side_z < 0.0:
+					lbl.rotation_degrees.y = 180.0
+				lbl.layers = 1
+				lbl.material_override = lmat
+				parent.add_child(lbl)
+		elif p_shape == "flatbox" and p_color_key == "red":
+			var pmat: StandardMaterial3D = VisualAssets.make_poster_mat("res://assets/textures/label_pizza.png")
 			var top_art := MeshInstance3D.new()
 			var qm := QuadMesh.new()
-			qm.size = Vector2(0.41, 0.41)
+			qm.size = Vector2(0.38, 0.38)
 			top_art.mesh = qm
-			top_art.position = Vector3(0.0, 0.124, 0.0)
+			top_art.position = Vector3(0.0, 0.122, 0.0)
 			top_art.rotation_degrees.x = -90.0
 			top_art.layers = 1
-			if p_color_key == "red":
-				top_art.material_override = VisualAssets.make_poster_mat("res://assets/textures/label_pizza.png")
-			else:
-				top_art.material_override = VisualAssets.make_toon_mat(p_color.lightened(0.22), 0.38, 0.0)
+			top_art.material_override = pmat
 			parent.add_child(top_art)
+		return
 
-		"can":
-			var body := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.125
-			cyl.bottom_radius = 0.125
-			cyl.height = 0.35
-			body.mesh = cyl
-			body.position.y = 0.19
-			body.layers = 1
-			if p_color_key == "green":
-				body.material_override = VisualAssets.make_toon_mat(
-					Color.WHITE,
-					0.24,
-					0.011,
-					0.12,
-					"res://assets/textures/label_energy.png"
-				)
-			else:
-				body.material_override = VisualAssets.make_toon_mat(p_color, 0.24, 0.011, 0.08)
-			parent.add_child(body)
-
-			var rim_mat: StandardMaterial3D = VisualAssets.make_toon_mat(Color(0.86, 0.90, 0.94), 0.18, 0.006)
-			for ry in [0.025, 0.355]:
-				var rim := MeshInstance3D.new()
-				var rm := CylinderMesh.new()
-				rm.top_radius = 0.12
-				rm.bottom_radius = 0.12
-				rm.height = 0.024
-				rim.mesh = rm
-				rim.position.y = ry
-				rim.layers = 1
-				rim.material_override = rim_mat
-				parent.add_child(rim)
+	# Safe primitive fallback if GLB unavailable
+	var body := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.30, 0.34, 0.30)
+	body.mesh = box
+	body.position.y = 0.17
+	body.layers = 1
+	body.material_override = VisualAssets.make_toon_mat(p_color, 0.4)
+	parent.add_child(body)
 
 
 func _build_visual() -> void:
@@ -233,26 +168,26 @@ func _build_visual() -> void:
 		_mesh_root.queue_free()
 	if _beacon != null:
 		_beacon.queue_free()
+	if _tactile_vfx != null:
+		_tactile_vfx.queue_free()
 
 	_mesh_root = Node3D.new()
 	add_child(_mesh_root)
 	populate_product_meshes(_mesh_root, color_tint, color_key, shape_key, size_key)
 
+	# Subtle glowing shelf coaster ring (highlights bright mint when TORSO is in reach!)
 	_beacon = MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.22
-	torus.outer_radius = 0.27
+	torus.inner_radius = 0.21
+	torus.outer_radius = 0.25
 	_beacon.mesh = torus
-	_beacon.position.y = 0.02
+	_beacon.position.y = 0.018
 	_beacon.layers = 1
-	var b_mat := StandardMaterial3D.new()
-	b_mat.albedo_color = Color(1.0, 0.86, 0.30, 0.72)
-	b_mat.emission_enabled = true
-	b_mat.emission = Color(1.0, 0.82, 0.22)
-	b_mat.emission_energy_multiplier = 0.95
-	b_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_beacon.material_override = b_mat
+	_beacon.material_override = VisualAssets.make_sonar_mat(Color(1.0, 0.86, 0.32), 0.55, 0.85)
 	add_child(_beacon)
+
+	# Layer-4 EXCLUSIVE Tactile Ambient VFX (Cold frost crystals / Warm steam puffs -> TORSO ONLY!)
+	_tactile_vfx = VfxManager.attach_item_tactile_vfx(self, temp_key)
 
 
 func _process(delta: float) -> void:
@@ -261,13 +196,13 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _mesh_root != null:
 		if not on_belt:
-			_mesh_root.rotation.y += delta * (2.4 if _highlighted else 0.65)
-			_mesh_root.position.y = sin(_time * 2.8) * 0.022
+			_mesh_root.rotation.y += delta * (2.6 if _highlighted else 0.55)
+			_mesh_root.position.y = sin(_time * 2.8) * 0.020
 		else:
 			_mesh_root.position.y = 0.0
 	if _beacon != null:
 		_beacon.visible = not on_belt
-		var s: float = (1.30 if _highlighted else 1.0) + sin(_time * 4.5) * 0.07
+		var s: float = (1.32 if _highlighted else 1.0) + sin(_time * 4.8) * 0.06
 		_beacon.scale = Vector3(s, s, s)
 
 
@@ -275,13 +210,16 @@ func set_highlighted(val: bool) -> void:
 	_highlighted = val
 	if _beacon != null and _beacon.material_override is StandardMaterial3D:
 		var m := _beacon.material_override as StandardMaterial3D
-		m.albedo_color = Color(0.28, 0.95, 0.65, 0.95) if val else Color(1.0, 0.86, 0.30, 0.72)
+		m.albedo_color = Color(0.24, 0.98, 0.66, 0.95) if val else Color(1.0, 0.86, 0.32, 0.52)
+		m.emission = Color(0.24, 0.98, 0.66) if val else Color(1.0, 0.84, 0.28)
 
 
 func pick_up() -> void:
 	in_world = false
 	on_belt = false
 	visible = false
+	if _tactile_vfx != null:
+		_tactile_vfx.emitting = false
 
 
 func place_at(world_pos: Vector3, new_tier: String, placed_on_belt: bool = false) -> void:
@@ -292,3 +230,13 @@ func place_at(world_pos: Vector3, new_tier: String, placed_on_belt: bool = false
 	visible = true
 	if _beacon != null:
 		_beacon.visible = not placed_on_belt
+	if _tactile_vfx != null:
+		_tactile_vfx.emitting = not placed_on_belt
+	# Juicy squash-and-stretch landing pop!
+	if _mesh_root != null:
+		var base_s: float = get_size_scale(size_key)
+		_mesh_root.scale = Vector3(base_s * 1.28, base_s * 0.72, base_s * 1.28)
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_BACK)
+		tw.set_ease(Tween.EASE_OUT)
+		tw.tween_property(_mesh_root, "scale", Vector3(base_s, base_s, base_s), 0.32)
